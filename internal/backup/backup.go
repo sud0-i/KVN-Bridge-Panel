@@ -18,15 +18,25 @@ const prefix = "kvn-backup-"
 // Snapshot записывает согласованную копию базы в path. VACUUM INTO безопасен
 // при работающем Мастере: пишущие запросы просто подождут.
 func Snapshot(db *gorm.DB, path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// VACUUM INTO не перезаписывает существующий файл
-	_ = os.Remove(path)
-	if err := db.Exec("VACUUM INTO ?", path).Error; err != nil {
+	staging, err := os.MkdirTemp(dir, ".kvn-snapshot-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staging)
+
+	temporary := filepath.Join(staging, "snapshot.sqlite")
+	defer os.Remove(temporary)
+	if err := db.Exec("VACUUM INTO ?", temporary).Error; err != nil {
 		return fmt.Errorf("копия базы: %w", err)
 	}
-	return os.Chmod(path, 0o600)
+	if err := os.Chmod(temporary, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temporary, path)
 }
 
 // FileName — имя файла копии для момента t

@@ -36,6 +36,11 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := gdb.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := gdb.AutoMigrate(&models.User{}, &models.Node{}, &models.Setting{}, &models.NotifyMessage{}, &models.LinkSample{}, &models.NodeMetric{}, &models.TerminalSession{}, &models.AWGDevice{}); err != nil {
 		t.Fatal(err)
 	}
@@ -499,6 +504,11 @@ func TestBackupDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := restored.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	var u models.User
 	if err := restored.First(&u, "id = ?", "u1").Error; err != nil || u.Name != "alice" {
 		t.Fatalf("в бэкапе нет пользователя: %+v, %v", u, err)

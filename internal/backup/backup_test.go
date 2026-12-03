@@ -1,8 +1,10 @@
 package backup
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -22,6 +24,11 @@ func openDB(t *testing.T, path string) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	return db
 }
 
@@ -39,7 +46,12 @@ func TestSnapshotIsReadableCopy(t *testing.T) {
 	if err := Snapshot(db, path); err != nil {
 		t.Fatalf("повторная копия: %v", err)
 	}
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows reports the writable bit through FileMode, not Unix ownership.
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("копия должна быть доступна только владельцу, права %v", st.Mode().Perm())
 	}
 
@@ -73,5 +85,39 @@ func TestRotateKeepsNewest(t *testing.T) {
 		if names[i] != want[i] {
 			t.Fatalf("ожидали %v, получили %v", want, names)
 		}
+	}
+}
+
+func TestSnapshotFailureKeepsPreviousCopy(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "snapshot.sqlite")
+	db := openDB(t, filepath.Join(t.TempDir(), "live.sqlite"))
+	if err := db.AutoMigrate(&item{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Snapshot(db, path); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// SQLite refuses VACUUM on a connection with an active transaction.
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := Snapshot(tx, path); err == nil {
+			t.Fatal("snapshot in transaction unexpectedly succeeded")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("previous snapshot changed or disappeared: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected snapshot directory contents: %v (%v)", entries, err)
 	}
 }
