@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/models"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/protocol"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/telegram"
+	"gorm.io/gorm"
 )
 
 // Уведомления в Telegram. Раз в минуту мастер сравнивает текущие проблемы с теми,
@@ -148,7 +150,9 @@ func (s *Server) testNotify(c echo.Context) error {
 	if !n.active() {
 		return jsonError(c, http.StatusBadRequest, "Сначала сохраните токен бота и чат и включите уведомления")
 	}
-	s.enqueue(n, notifyText(n.Lang, "test"))
+	if err := s.enqueue(notifyText(n.Lang, "test")); err != nil {
+		return jsonError(c, http.StatusInternalServerError, "Ошибка очереди уведомлений")
+	}
 	go s.deliverDirect()
 	return c.JSON(http.StatusOK, s.notifyStatus())
 }
@@ -338,8 +342,14 @@ func (s *Server) notifyTick() {
 	}
 	prev := map[string]string{} // ключ → что сказать при исправлении
 	var st models.Setting
-	if s.db.First(&st, "key = ?", notifyStateKey).Error == nil {
-		_ = json.Unmarshal([]byte(st.Value), &prev)
+	if err := s.db.First(&st, "key = ?", notifyStateKey).Error; err == nil {
+		if err := json.Unmarshal([]byte(st.Value), &prev); err != nil {
+			log.Printf("⚠️ Уведомления: ошибка чтения предыдущего состояния: %v", err)
+			return
+		}
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		log.Printf("⚠️ Уведомления: ошибка чтения предыдущего состояния: %v", err)
+		return
 	}
 
 	var lines []string
@@ -369,22 +379,37 @@ func (s *Server) notifyTick() {
 		state[k] = a.Resolve
 	}
 	raw, _ := json.Marshal(state)
-	s.db.Save(&models.Setting{Key: notifyStateKey, Value: string(raw)})
-
+	var message models.NotifyMessage
 	if len(lines) > 0 {
-		s.enqueue(n, strings.Join(lines, "\n"))
+		message = s.notifyMessage(strings.Join(lines, "\n"))
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if len(lines) > 0 {
+			if err := tx.Create(&message).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Save(&models.Setting{Key: notifyStateKey, Value: string(raw)}).Error
+	}); err != nil {
+		log.Printf("⚠️ Уведомления: ошибка сохранения очереди и состояния: %v", err)
+		return
 	}
 	s.deliverDirect()
 	// Старые отправленные сообщения не копим
 	s.db.Where("created_at < ?", s.now().Add(-30*24*time.Hour)).Delete(&models.NotifyMessage{})
 }
 
-// enqueue ставит сообщение в очередь; в начале — название профиля, чтобы отличать панели
-func (s *Server) enqueue(n NotifySettings, text string) {
+// notifyMessage prefixes messages with the profile title to distinguish panels.
+func (s *Server) notifyMessage(text string) models.NotifyMessage {
 	if title := s.loadPage().Title; title != "" {
 		text = title + "\n" + text
 	}
-	s.db.Create(&models.NotifyMessage{Text: text, CreatedAt: s.now()})
+	return models.NotifyMessage{Text: text, CreatedAt: s.now()}
+}
+
+func (s *Server) enqueue(text string) error {
+	message := s.notifyMessage(text)
+	return s.db.Create(&message).Error
 }
 
 // RunNotifier — фоновая проверка событий; первая — когда ноды успеют выйти на связь
@@ -413,16 +438,29 @@ func (s *Server) takeMessages(via string) []models.NotifyMessage {
 	s.db.Model(&models.NotifyMessage{}).
 		Where("sent_at IS NULL AND failed = ? AND attempts >= ?", false, notifyMaxAttempts).
 		Updates(map[string]any{"failed": true})
-	var msgs []models.NotifyMessage
-	s.db.Where("sent_at IS NULL AND failed = ? AND (assigned_to = '' OR assigned_at < ?)", false, now.Add(-notifyRetry)).
-		Order("id").Limit(notifyBatch).Find(&msgs)
-	for i := range msgs {
-		msgs[i].AssignedTo, msgs[i].AssignedAt = via, now
-		msgs[i].Attempts++
-		s.db.Model(&models.NotifyMessage{}).Where("id = ?", msgs[i].ID).
-			Updates(map[string]any{"assigned_to": via, "assigned_at": now, "attempts": msgs[i].Attempts})
+	const available = "sent_at IS NULL AND failed = ? AND attempts < ? AND (assigned_to = '' OR assigned_at < ?)"
+	cutoff := now.Add(-notifyRetry)
+	var candidates []models.NotifyMessage
+	if err := s.db.Where(available, false, notifyMaxAttempts, cutoff).Order("id").Limit(notifyBatch).Find(&candidates).Error; err != nil {
+		log.Printf("⚠️ Уведомления: ошибка чтения очереди: %v", err)
+		return nil
 	}
-	return msgs
+	var claimed []models.NotifyMessage
+	for _, msg := range candidates {
+		res := s.db.Model(&models.NotifyMessage{}).Where("id = ? AND attempts = ?", msg.ID, msg.Attempts).
+			Where(available, false, notifyMaxAttempts, cutoff).
+			Updates(map[string]any{"assigned_to": via, "assigned_at": now, "attempts": msg.Attempts + 1})
+		if res.Error != nil {
+			log.Printf("⚠️ Уведомления: ошибка назначения сообщения %d: %v", msg.ID, res.Error)
+			continue
+		}
+		if res.RowsAffected == 1 {
+			msg.AssignedTo, msg.AssignedAt = via, now
+			msg.Attempts++
+			claimed = append(claimed, msg)
+		}
+	}
+	return claimed
 }
 
 // ack — итог отправки сообщения отправителем via

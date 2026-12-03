@@ -271,7 +271,9 @@ func (s *Server) terminalWS(c echo.Context) error {
 	s.db.Create(&rec)
 	log.Printf("🖥 Терминал: вход на %s с %s", node.IP, c.RealIP())
 	if n := s.loadNotify(); n.active() {
-		s.enqueue(n, notifyText(n.Lang, "terminal", nodeName(node), c.RealIP()))
+		if err := s.enqueue(notifyText(n.Lang, "terminal", nodeName(node), c.RealIP())); err != nil {
+			log.Printf("⚠️ Уведомления: ошибка записи события терминала: %v", err)
+		}
 	}
 	sendJSON(map[string]any{"type": "ready", "idle_minutes": int(terminalIdle / time.Minute)})
 

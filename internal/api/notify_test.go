@@ -13,6 +13,7 @@ import (
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/models"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/protocol"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/telegram"
+	"gorm.io/gorm"
 )
 
 const testBotToken = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0"
@@ -116,7 +117,9 @@ func TestNotifyRelayThroughExit(t *testing.T) {
 	exitToken := ev.addNode("10.0.0.9", protocol.RoleExit)
 	ev.syncAs(exitToken)
 	ev.enableNotify("")
-	ev.s.enqueue(ev.s.loadNotify(), "hello")
+	if err := ev.s.enqueue("hello"); err != nil {
+		t.Fatal(err)
+	}
 
 	resp := ev.syncAs(exitToken)
 	if resp.Notify == nil || resp.Notify.Token != testBotToken || len(resp.Notify.Chats) != 2 || len(resp.Notify.Messages) != 1 {
@@ -149,7 +152,9 @@ func TestNotifyRelayThroughExit(t *testing.T) {
 	}
 
 	// Не подтвердили — через notifyRetry отдаём снова; после notifyMaxAttempts — недоставлено
-	ev.s.enqueue(ev.s.loadNotify(), "lost")
+	if err := ev.s.enqueue("lost"); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < notifyMaxAttempts; i++ {
 		if r := ev.syncAs(exitToken); r.Notify == nil {
 			t.Fatalf("попытка %d: сообщение должно уйти снова", i+1)
@@ -197,5 +202,66 @@ func TestNotifyDirectWithoutExits(t *testing.T) {
 	}
 	if m := ev.queued()[0]; m.SentAt == nil || m.AssignedTo != notifyMaster {
 		t.Fatalf("отмечено доставленным мастером: %+v", m)
+	}
+}
+
+func TestNotifyRetriesAfterFailedEnqueue(t *testing.T) {
+	ev := newEnv(t)
+	exit := ev.addNode("10.0.0.9", protocol.RoleExit)
+	ev.syncAs(exit)
+	ev.enableNotify("")
+	user := models.User{ID: "quota-test", Name: "synthetic", Status: "active", TrafficQuota: 100, TrafficDown: 95}
+	if err := ev.db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.db.Exec("CREATE TRIGGER reject_test_queue BEFORE INSERT ON notify_messages BEGIN SELECT RAISE(ABORT, 'test rejection'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	ev.s.notifyTick()
+	if count := len(ev.queued()); count != 0 {
+		t.Fatalf("queued %d messages after failed insert", count)
+	}
+	if err := ev.db.Exec("DROP TRIGGER reject_test_queue").Error; err != nil {
+		t.Fatal(err)
+	}
+	ev.s.notifyTick()
+	ev.s.notifyTick()
+	if messages := ev.queued(); len(messages) != 1 || !strings.Contains(messages[0].Text, "synthetic") {
+		t.Fatalf("expected one recovered alert, got %+v", messages)
+	}
+}
+
+func TestNotifyConcurrentClaim(t *testing.T) {
+	ev := newEnv(t)
+	if err := ev.s.enqueue("synthetic"); err != nil {
+		t.Fatal(err)
+	}
+	arrived := make(chan struct{}, 2)
+	release := make(chan struct{})
+	if err := ev.db.Callback().Query().After("gorm:after_query").Register("test:wait-for-claims", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*[]models.NotifyMessage); ok {
+			arrived <- struct{}{}
+			<-release
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan []models.NotifyMessage, 2)
+	for _, name := range []string{"exit-a", "exit-b"} {
+		go func() { results <- ev.s.takeMessages(name) }()
+	}
+	timeout := time.NewTimer(5 * time.Second)
+	defer timeout.Stop()
+	for range 2 {
+		select {
+		case <-arrived:
+		case <-timeout.C:
+			close(release)
+			t.Fatal("both workers did not read the queue")
+		}
+	}
+	close(release)
+	if count := len(<-results) + len(<-results); count != 1 {
+		t.Fatalf("expected exactly one claimant, got %d", count)
 	}
 }
