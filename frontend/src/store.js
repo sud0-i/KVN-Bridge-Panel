@@ -27,7 +27,13 @@ export const apiCall = async (url, options = {}) => {
 }
 
 export const readError = async (res) => {
-  try { return (await res.json()).error || res.statusText } catch (e) { return res.statusText }
+  const data = await res.json().catch(() => null)
+  return data?.error || res.statusText || t('httpError', { status: res.status })
+}
+
+const requireOK = async (res) => {
+  if (!res.ok) throw new Error(await readError(res))
+  return res
 }
 
 // Вход. С двухфакторным входом сервер сначала отвечает need_code — тогда спрашиваем код.
@@ -46,7 +52,7 @@ export const login = async (password, code = '') => {
   }
   token.value = data.token
   localStorage.setItem('token', data.token)
-  loadAll()
+  loadAll(true)
 }
 
 // Свежая копия базы — файлом на компьютер администратора
@@ -89,7 +95,11 @@ export const fmtDate = (iso) => new Date(iso).toLocaleDateString(locale())
 export const fmtDateTime = (iso) => new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 export const isExpired = (u) => u.ExpiresAt && new Date(u.ExpiresAt) < new Date()
 // Доля квоты, 0–100; без квоты — null
-export const quotaPct = (u) => (u.TrafficQuota ? Math.min(100, Math.round((used(u) / u.TrafficQuota) * 100)) : null)
+export const quotaPct = (u) => {
+  if (!u.TrafficQuota) return null
+  const bytes = used(u)
+  return bytes >= u.TrafficQuota ? 100 : Math.min(99, Math.round((bytes / u.TrafficQuota) * 100))
+}
 export const subLink = (u) => `${window.location.origin}/sub/${u.SubToken || u.ID}`
 
 // «12 с назад», «5 мин назад»…
@@ -105,51 +115,68 @@ export const ago = (iso) => {
 // ================= ПОЛЬЗОВАТЕЛИ =================
 export const users = ref([])
 export const loadingUsers = ref(false)
+export const usersError = ref('')
 
-export const fetchUsers = async () => {
-  if (!token.value) return
-  loadingUsers.value = true
-  try {
-    const res = await apiCall('api/users')
-    users.value = await res.json()
-  } catch (error) {
-    console.error(error)
-  } finally {
-    loadingUsers.value = false
+function listLoader(path, list, loading, message) {
+  let latest = 0
+  return async () => {
+    if (!token.value) return
+    const request = ++latest
+    const session = token.value
+    const isCurrent = () => request === latest && token.value === session
+    loading.value = true
+    try {
+      const res = await requireOK(await apiCall(path))
+      const data = await res.json()
+      if (data !== null && !Array.isArray(data)) throw new Error(t('invalidResponse'))
+      if (isCurrent()) {
+        list.value = data ?? []
+        message.value = ''
+      }
+    } catch (error) {
+      if (isCurrent()) message.value = error.message
+    } finally {
+      if (request === latest) loading.value = false
+    }
   }
 }
+
+export const fetchUsers = listLoader('api/users', users, loadingUsers, usersError)
 
 // Окно пользователя: null — закрыто, {} с editing=null — создание
 export const userModal = ref(null)
 const dateInput = (iso) => (iso ? iso.slice(0, 10) : '')
+const quotaInput = (bytes) => bytes ? +(bytes / GB).toFixed(2) || bytes / GB : 0
 
 export const openUserModal = (user = null) => {
   userModal.value = {
     editing: user,
     form: user
-      ? { name: user.Name, ipLimit: user.IPLimit, quotaGB: user.TrafficQuota ? +(user.TrafficQuota / GB).toFixed(2) : 0, expires: dateInput(user.ExpiresAt) }
+      ? { name: user.Name, ipLimit: user.IPLimit, quotaGB: quotaInput(user.TrafficQuota), expires: dateInput(user.ExpiresAt) }
       : { name: '', ipLimit: 5, quotaGB: 0, expires: '' }
   }
 }
 
 export const saveUser = async () => {
-  const { editing, form: f } = userModal.value
+  const modal = userModal.value
+  const { editing, form: f } = modal
   if (!f.name) return
+  const quota = Number(f.quotaGB) || 0
+  const expiry = f.expires ? `${f.expires}T23:59:59Z` : null
   const body = {
     name: f.name,
     ip_limit: Number(f.ipLimit) || 0,
-    traffic_quota: Math.round((Number(f.quotaGB) || 0) * GB),
+    traffic_quota: editing && quota === quotaInput(editing.TrafficQuota)
+      ? editing.TrafficQuota : Math.round(quota * GB),
     // Срок — до конца выбранного дня по UTC, как при импорте
-    expires_at: f.expires ? `${f.expires}T23:59:59Z` : null
+    expires_at: editing && f.expires === dateInput(editing.ExpiresAt)
+      ? editing.ExpiresAt : expiry
   }
   const res = editing
     ? await apiCall(`api/users/${editing.ID}`, { method: 'PATCH', body: JSON.stringify(body) })
     : await apiCall('api/users', { method: 'POST', body: JSON.stringify(body) })
-  if (!res.ok) {
-    alert(await readError(res))
-    return
-  }
-  userModal.value = null
+  await requireOK(res)
+  if (userModal.value === modal) userModal.value = null
   await fetchUsers()
 }
 
@@ -168,8 +195,9 @@ export const userAction = async (path, body, confirmKey) => {
 
 export const importUsers = async (text) => {
   const res = await apiCall('api/users/import', { method: 'POST', body: JSON.stringify({ text }) })
-  const data = await res.json()
-  if (!res.ok) return { error: data.error, problems: data.problems || [] }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) return { error: data?.error || res.statusText || t('httpError', { status: res.status }), problems: data?.problems || [] }
+  if (typeof data?.created !== 'number') throw new Error(t('invalidResponse'))
   alert(t('imported', { n: data.created }))
   await fetchUsers()
   return null
@@ -178,20 +206,20 @@ export const importUsers = async (text) => {
 export const toggleUserStatus = async (user) => {
   const status = user.Status === 'active' ? 'blocked' : 'active'
   try {
-    await apiCall(`api/users/${user.ID}/status`, { method: 'PATCH', body: JSON.stringify({ status }) })
+    await requireOK(await apiCall(`api/users/${user.ID}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }))
     await fetchUsers()
   } catch (error) {
-    console.error(error)
+    if (token.value) alert(error.message)
   }
 }
 
 export const deleteUser = async (user) => {
   if (!confirm(t('confirmDeleteUser'))) return
   try {
-    await apiCall(`api/users/${user.ID}`, { method: 'DELETE' })
+    await requireOK(await apiCall(`api/users/${user.ID}`, { method: 'DELETE' }))
     await fetchUsers()
   } catch (error) {
-    console.error(error)
+    if (token.value) alert(error.message)
   }
 }
 
@@ -216,19 +244,8 @@ export const copySubLink = async (user) => {
 // ================= НОДЫ =================
 export const nodes = ref([])
 export const loadingNodes = ref(false)
-
-export const fetchNodes = async () => {
-  if (!token.value) return
-  loadingNodes.value = true
-  try {
-    const res = await apiCall('api/nodes')
-    nodes.value = await res.json()
-  } catch (error) {
-    console.error(error)
-  } finally {
-    loadingNodes.value = false
-  }
-}
+export const nodesError = ref('')
+export const fetchNodes = listLoader('api/nodes', nodes, loadingNodes, nodesError)
 
 // Окно установки ноды: null — закрыто; redeployIP — «переустановить эту ноду»
 export const nodeModal = ref(null)
@@ -253,15 +270,11 @@ export const deployNode = async () => {
   const res = m.redeployIP
     ? await apiCall(`api/nodes/${encodeURIComponent(m.redeployIP)}/redeploy`, { method: 'POST', body: JSON.stringify({ password: m.password, ...ssh }) })
     : await apiCall('api/nodes', { method: 'POST', body: JSON.stringify({ ip: m.ip, type: m.type, password: m.password, sni: m.sni, self_steal_domain: m.selfStealDomain, ...ssh }) })
-  const data = await res.json()
-  if (!res.ok) {
-    alert(data.error || t('deployError'))
-    return
-  }
+  await requireOK(res)
   m.message = t('deployStarted')
   m.password = ''
   setTimeout(() => {
-    nodeModal.value = null
+    if (nodeModal.value === m) nodeModal.value = null
     fetchNodes()
   }, 3000)
 }
@@ -357,10 +370,10 @@ export const editCDN = async (node) => {
 export const deleteNode = async (node) => {
   if (!confirm(t('confirmDeleteNode', { ip: node.IP }))) return
   try {
-    await apiCall(`api/nodes/${encodeURIComponent(node.IP)}`, { method: 'DELETE' })
+    await requireOK(await apiCall(`api/nodes/${encodeURIComponent(node.IP)}`, { method: 'DELETE' }))
     await fetchNodes()
   } catch (error) {
-    console.error(error)
+    if (token.value) alert(error.message)
   }
 }
 
@@ -387,21 +400,31 @@ export const saveError = ref('')
 
 const toLines = (list) => (list || []).join('\n')
 const fromLines = (text) => text.split('\n').map(s => s.trim()).filter(Boolean)
+const routingDraft = () => JSON.stringify([routing.value, warpRulesText.value, bridgeDirectText.value])
+let savedRoutingDraft = routingDraft()
+let routingRevision = 0
 
-export const fetchSettings = async () => {
+function setRouting(data) {
+  routing.value = data
+  warpRulesText.value = toLines(data.warp_rules)
+  bridgeDirectText.value = toLines(data.bridge_direct)
+  savedRoutingDraft = routingDraft()
+}
+
+export const fetchSettings = async (resetDrafts = false) => {
   if (!token.value) return
+  const revision = routingRevision
   try {
-    const res = await apiCall('api/settings')
+    const res = await requireOK(await apiCall('api/settings'))
     const data = await res.json()
-    routing.value = data.routing
+    if (revision !== routingRevision) return
+    if (data.routing && (resetDrafts || routingDraft() === savedRoutingDraft)) setRouting(data.routing)
     regions.value = data.regions
     warpTemplates.value = data.warp_templates
     fingerprints.value = data.fingerprints || []
     agentSHA.value = data.agent_sha || ''
     panelVersion.value = data.version || ''
     panelChannel.value = data.panel_channel || 'stable'
-    warpRulesText.value = toLines(data.routing.warp_rules)
-    bridgeDirectText.value = toLines(data.routing.bridge_direct)
   } catch (error) {
     console.error(error)
   }
@@ -420,6 +443,8 @@ export const saveSettings = async () => {
   saving.value = true
   saveMessage.value = ''
   saveError.value = ''
+  const submitted = routingDraft()
+  routingRevision++
   try {
     const res = await apiCall('api/settings', {
       method: 'PUT',
@@ -429,17 +454,18 @@ export const saveSettings = async () => {
         bridge_direct: fromLines(bridgeDirectText.value)
       })
     })
-    const data = await res.json()
-    if (!res.ok) {
-      saveError.value = data.error
-      return
+    const data = await (await requireOK(res)).json()
+    routingRevision++
+    if (routingDraft() === submitted) {
+      setRouting(data)
+    } else {
+      savedRoutingDraft = submitted
     }
-    routing.value = data
     saveMessage.value = t('saved')
     setTimeout(() => { saveMessage.value = '' }, 2000)
     fetchPreview()
   } catch (error) {
-    console.error(error)
+    saveError.value = error.message
   } finally {
     saving.value = false
   }
@@ -477,13 +503,22 @@ export const fetchPreview = async () => {
 export const page = ref(null)
 export const pageDefaults = ref(null)
 export const platforms = ref([])
+let savedPageDraft = JSON.stringify(page.value)
+let pageRevision = 0
 
-export const fetchPage = async () => {
+function setPage(data) {
+  page.value = data
+  savedPageDraft = JSON.stringify(data)
+}
+
+export const fetchPage = async (resetDrafts = false) => {
   if (!token.value) return
+  const revision = pageRevision
   try {
-    const res = await apiCall('api/page-settings')
+    const res = await requireOK(await apiCall('api/page-settings'))
     const data = await res.json()
-    page.value = data.page
+    if (revision !== pageRevision) return
+    if (resetDrafts || JSON.stringify(page.value) === savedPageDraft) setPage(data.page)
     pageDefaults.value = data.defaults
     platforms.value = data.platforms
   } catch (error) {
@@ -495,18 +530,21 @@ export const savePage = async () => {
   saving.value = true
   saveMessage.value = ''
   saveError.value = ''
+  const submitted = JSON.stringify(page.value)
+  pageRevision++
   try {
-    const res = await apiCall('api/page-settings', { method: 'PUT', body: JSON.stringify(page.value) })
-    const data = await res.json()
-    if (!res.ok) {
-      saveError.value = data.error
-      return
+    const res = await apiCall('api/page-settings', { method: 'PUT', body: submitted })
+    const data = await (await requireOK(res)).json()
+    pageRevision++
+    if (JSON.stringify(page.value) === submitted) {
+      setPage(data)
+    } else {
+      savedPageDraft = submitted
     }
-    page.value = data
     saveMessage.value = t('saved')
     setTimeout(() => { saveMessage.value = '' }, 2000)
   } catch (error) {
-    console.error(error)
+    saveError.value = error.message
   } finally {
     saving.value = false
   }
@@ -614,16 +652,30 @@ export const saveSSHKeys = async (text) => {
 export const notify = ref(null)
 export const notifyMessage = ref('')
 export const notifyError = ref('')
+const notifyDraft = () => JSON.stringify([notify.value?.form, notify.value?.token])
+let savedNotifyDraft = notifyDraft()
+let notifyRevision = 0
 
-const setNotify = (data) => {
+const setNotify = (data, preserveDraft = false) => {
+  if (preserveDraft && notify.value) {
+    notify.value.hasToken = data.has_token
+    notify.value.status = data.status
+    return
+  }
   notify.value = { form: data.settings, hasToken: data.has_token, token: '', status: data.status }
+  savedNotifyDraft = notifyDraft()
 }
 
-export const fetchNotify = async () => {
+export const fetchNotify = async (resetDrafts = false) => {
   if (!token.value) return
+  const revision = notifyRevision
   try {
     const res = await apiCall('api/notify')
-    if (res.ok) setNotify(await res.json())
+    if (!res.ok) return
+    const data = await res.json()
+    if (revision === notifyRevision) {
+      setNotify(data, !resetDrafts && notifyDraft() !== savedNotifyDraft)
+    }
   } catch (error) {
     console.error(error)
   }
@@ -633,16 +685,26 @@ export const saveNotify = async (clearToken = false) => {
   notifyMessage.value = ''
   notifyError.value = ''
   const n = notify.value
-  const res = await apiCall('api/notify', {
-    method: 'PUT',
-    body: JSON.stringify({ ...n.form, token: n.token.trim(), clear_token: clearToken })
-  })
-  const data = await res.json()
-  if (!res.ok) {
-    notifyError.value = data.error
+  const submitted = notifyDraft()
+  const submittedToken = n.token
+  notifyRevision++
+  try {
+    const res = await apiCall('api/notify', {
+      method: 'PUT',
+      body: JSON.stringify({ ...n.form, token: n.token.trim(), clear_token: clearToken })
+    })
+    const data = await (await requireOK(res)).json()
+    notifyRevision++
+    const editedAfterSave = notifyDraft() !== submitted
+    if (editedAfterSave) {
+      if (notify.value.token === submittedToken) notify.value.token = ''
+      savedNotifyDraft = JSON.stringify([data.settings, ''])
+    }
+    setNotify(data, editedAfterSave)
+  } catch (error) {
+    notifyError.value = error.message
     return false
   }
-  setNotify(data)
   notifyMessage.value = t('saved')
   setTimeout(() => { notifyMessage.value = '' }, 2000)
   return true
@@ -727,13 +789,13 @@ export const topUsers = computed(() => {
   return list.map(u => ({ user: u, pct: quotaPct(u) ?? Math.round((used(u) / max) * 100), limited: !!u.TrafficQuota }))
 })
 
-export const loadAll = () => {
+export const loadAll = (resetDrafts = false) => {
   fetchUsers()
   fetchNodes()
-  fetchSettings()
-  fetchPage()
+  fetchSettings(resetDrafts)
+  fetchPage(resetDrafts)
   fetchPreview()
-  fetchNotify()
+  fetchNotify(resetDrafts)
   fetchLinks()
   fetchMetrics()
   fetchTwofa()

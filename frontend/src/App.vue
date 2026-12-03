@@ -11,7 +11,7 @@ import Routing from './views/Routing.vue'
 import Page from './views/Page.vue'
 import Settings from './views/Settings.vue'
 import {
-  token, login, NeedCode, loadAll, logout, users, nodes, agentSHA, attention, saveMessage, saveError,
+  token, login, NeedCode, loadAll, logout, users, nodes, usersError, nodesError, agentSHA, attention, saveMessage, saveError,
   userModal, openUserModal, saveUser, userAction, importUsers, fmtGB, used,
   shareUser, shareQR, subLink, copySubLink, nodeModal, openDeploy, deployNode, downloadBackup, deployBridges, nodeName
 } from './store'
@@ -106,23 +106,41 @@ const importError = ref('')
 const importProblems = ref([])
 const importing = ref(false)
 const openImport = () => { importOpen.value = true; importError.value = ''; importProblems.value = [] }
+const closeImport = () => { if (!importing.value) importOpen.value = false }
 const doImport = async () => {
+  if (importing.value) return
   importing.value = true
-  const err = await importUsers(importText.value)
-  importing.value = false
-  if (err) {
-    importError.value = err.error
-    importProblems.value = err.problems
-    return
+  importError.value = ''
+  importProblems.value = []
+  try {
+    const err = await importUsers(importText.value)
+    if (err) {
+      importError.value = err.error
+      importProblems.value = err.problems
+      return
+    }
+    importText.value = ''
+    importOpen.value = false
+  } catch (error) {
+    importError.value = error.message
+  } finally {
+    importing.value = false
   }
-  importText.value = ''
-  importOpen.value = false
 }
 
 const savingUser = ref(false)
 const doSaveUser = async () => {
+  if (savingUser.value) return
+  const modal = userModal.value
+  modal.error = ''
   savingUser.value = true
-  try { await saveUser() } finally { savingUser.value = false }
+  try {
+    await saveUser()
+  } catch (error) {
+    modal.error = error.message
+  } finally {
+    savingUser.value = false
+  }
 }
 // Закрытие окон: в шаблоне нельзя присваивать импортированным ref
 const closeUser = () => { userModal.value = null }
@@ -132,8 +150,17 @@ const host = location.host
 
 const deploying = ref(false)
 const doDeploy = async () => {
+  if (deploying.value) return
+  const modal = nodeModal.value
+  modal.error = ''
   deploying.value = true
-  try { await deployNode() } finally { deploying.value = false }
+  try {
+    await deployNode()
+  } catch (error) {
+    modal.error = error.message
+  } finally {
+    deploying.value = false
+  }
 }
 </script>
 
@@ -210,6 +237,12 @@ const doDeploy = async () => {
         </header>
         <p class="lg:hidden text-[13px] text-mute -mt-1">{{ t('sub.' + view) }}</p>
 
+        <p v-if="usersError && ['overview', 'users'].includes(view)" role="alert" class="text-sm text-err">
+          {{ t('usersLoadError', { error: usersError }) }}
+        </p>
+        <p v-if="nodesError && ['overview', 'nodes'].includes(view)" role="alert" class="text-sm text-err">
+          {{ t('nodesLoadError', { error: nodesError }) }}
+        </p>
         <component :is="views[view].comp" @go="go" />
       </main>
     </div>
@@ -247,6 +280,7 @@ const doDeploy = async () => {
 
     <!-- Пользователь -->
     <Sheet v-if="userModal" :title="userModal.editing ? t('editUserTitle', { name: userModal.editing.Name }) : t('newUser')" @close="closeUser">
+      <p v-if="userModal.error" role="alert" class="text-sm text-err">{{ userModal.error }}</p>
       <div>
         <label class="label" for="u-name">{{ t('userNameHint') }}</label>
         <input id="u-name" v-model="userModal.form.name" type="text" class="input" placeholder="user_123" autocapitalize="off" autocomplete="off">
@@ -280,16 +314,16 @@ const doDeploy = async () => {
     </Sheet>
 
     <!-- Импорт -->
-    <Sheet v-if="importOpen" :title="t('importTitle')" wide @close="importOpen = false">
+    <Sheet v-if="importOpen" :title="t('importTitle')" wide @close="closeImport">
       <p class="text-sm text-mute leading-relaxed">{{ t('importHint') }}</p>
-      <textarea v-model="importText" rows="9" class="textarea" :aria-label="t('importTitle')"
+      <textarea v-model="importText" rows="9" class="textarea" :aria-label="t('importTitle')" :disabled="importing"
         placeholder="alice 57d2bfa5b82efcc2d127dd64f5dce8c7&#10;bob https://old.example.com/sub/0a1b2c3d4e5f60718293a4b5c6d7e8f9 50 2026-12-31"></textarea>
-      <div v-if="importError" class="text-sm text-err">
+      <div v-if="importError" role="alert" class="text-sm text-err">
         <p class="font-medium">{{ importError }}</p>
         <ul class="list-disc ml-5"><li v-for="p in importProblems" :key="p">{{ p }}</li></ul>
       </div>
       <template #footer>
-        <button type="button" class="btn" @click="importOpen = false">{{ t('cancel') }}</button>
+        <button type="button" class="btn" :disabled="importing" @click="closeImport">{{ t('cancel') }}</button>
         <button type="button" class="btn btn-primary" :disabled="importing || !importText.trim()" @click="doImport">{{ t('import') }}</button>
       </template>
     </Sheet>
@@ -307,6 +341,7 @@ const doDeploy = async () => {
 
     <!-- Установка ноды -->
     <Sheet v-if="nodeModal" :title="nodeModal.redeployIP ? t('redeployTitle', { ip: nodeModal.redeployIP }) : t('autoDeploy')" @close="closeNode">
+      <p v-if="nodeModal.error" role="alert" class="text-sm text-err">{{ nodeModal.error }}</p>
       <div v-if="nodeModal.message" class="bg-acc-bg border border-acc/30 text-acc p-4 rounded-lg text-sm">{{ nodeModal.message }}</div>
       <template v-else>
         <p v-if="nodeModal.redeployIP" class="text-sm text-mute leading-relaxed">{{ t('redeployHint') }}</p>

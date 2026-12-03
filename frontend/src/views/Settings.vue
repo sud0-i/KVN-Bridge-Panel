@@ -39,7 +39,7 @@ async function applyBackup() {
   try {
     const result = await restoreBackup(backupFile.value)
     restoreResult.value = t('st.restoreDone', { file: result.previous_backup })
-    loadAll()
+    loadAll(true)
   } catch (error) {
     restoreError.value = error.message
   } finally {
@@ -57,10 +57,19 @@ import { watch } from 'vue'
 const keysText = ref('')
 const keysMsg = ref('')
 const keysErr = ref('')
-watch(sshKeys, (k) => { if (k) keysText.value = k.admin.join('\n') }, { immediate: true })
+watch(sshKeys, (keys, previous) => {
+  if (keys && keysText.value === (previous?.admin ?? []).join('\n')) keysText.value = keys.admin.join('\n')
+}, { immediate: true })
 const saveKeys = async () => {
   keysMsg.value = keysErr.value = ''
-  try { await saveSSHKeys(keysText.value); keysMsg.value = t('tm.saved') } catch (e) { keysErr.value = e.message }
+  const submitted = keysText.value
+  try {
+    await saveSSHKeys(submitted)
+    if (keysText.value === submitted) keysText.value = sshKeys.value.admin.join('\n')
+    keysMsg.value = t('tm.saved')
+  } catch (error) {
+    keysErr.value = error.message
+  }
 }
 const copyMaster = async () => { try { await navigator.clipboard.writeText(sshKeys.value.master) } catch (e) { /* без HTTPS */ } }
 
