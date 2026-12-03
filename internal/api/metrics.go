@@ -229,24 +229,42 @@ func (s *Server) nodeAction(c echo.Context) error {
 	if !s.isAlive(node) {
 		return jsonError(c, http.StatusBadRequest, "Нода не на связи — команду некому выполнить. Перезагрузите сервер в панели хостера.")
 	}
-	s.db.Model(&node).Updates(map[string]any{"pending_action": req.Action, "pending_at": s.now(), "action_result": ""})
+	result := s.db.Model(&node).Updates(map[string]any{"pending_action": req.Action, "pending_at": s.now(), "action_result": ""})
+	if result.Error != nil {
+		return jsonError(c, http.StatusInternalServerError, "Ошибка записи действия")
+	}
+	if result.RowsAffected == 0 {
+		return jsonError(c, http.StatusNotFound, "Нода не найдена")
+	}
 	return c.JSON(http.StatusAccepted, map[string]string{"status": "queued"})
 }
 
 // takeAction — действие для ноды (выдаётся один раз; устаревшее отменяется)
-func (s *Server) takeAction(node *models.Node) string {
+func (s *Server) takeAction(node *models.Node) (string, error) {
 	if node.PendingAction == "" {
-		return ""
+		return "", nil
 	}
 	action := node.PendingAction
+	now := s.now()
 	updates := map[string]any{"pending_action": ""}
-	if s.now().Sub(node.PendingAt) > actionTTL {
+	if now.Sub(node.PendingAt) > actionTTL {
 		updates["action_result"] = fmt.Sprintf("%s: отменено — нода не выходила на связь %d минут", action, int(actionTTL/time.Minute))
 		action = ""
 	} else {
-		updates["last_action"], updates["last_action_at"] = action, s.now()
+		updates["last_action"], updates["last_action_at"] = action, now
 		updates["action_result"] = action + ": отправлено"
 	}
-	s.db.Model(&models.Node{}).Where("ip = ?", node.IP).Updates(updates)
-	return action
+
+	// Другой запрос мог выдать действие или поставить новую команду после чтения ноды.
+	q := s.db.Model(&models.Node{}).Where("ip = ? AND pending_action = ?", node.IP, node.PendingAction)
+	if node.PendingAt.IsZero() {
+		q = q.Where("pending_at IS NULL OR pending_at = ?", node.PendingAt)
+	} else {
+		q = q.Where("pending_at = ?", node.PendingAt)
+	}
+	result := q.Updates(updates)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return "", result.Error
+	}
+	return action, nil
 }

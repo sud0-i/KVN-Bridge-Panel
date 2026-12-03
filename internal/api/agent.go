@@ -112,7 +112,6 @@ func (s *Server) sync(c echo.Context) error {
 		resp.CDN = &protocol.CDN{Domain: node.CDNDomain, Path: node.XHTTPPath}
 	}
 	resp.Maintenance = s.maintenance(routing)
-	resp.Action = s.takeAction(node)
 	resp.NodeIP = node.IP
 	if node.IsLocalBridge() {
 		resp.PanelChannel = s.panelChannel()
@@ -161,8 +160,6 @@ func (s *Server) sync(c echo.Context) error {
 
 	case protocol.RoleExit:
 		resp.Warp = routing.exitWarp()
-		// Выходная нода видит Telegram — она и пересылает уведомления
-		resp.Notify = s.notifyForExit(node)
 
 		// К выходной ноде подключаются мосты (даже ещё не вышедшие на связь)
 		var bridges []models.Node
@@ -185,6 +182,15 @@ func (s *Server) sync(c echo.Context) error {
 		}
 	}
 
+	action, err := s.takeAction(node)
+	if err != nil {
+		return jsonError(c, http.StatusInternalServerError, "Ошибка выдачи действия")
+	}
+	resp.Action = action
+	if node.Type == protocol.RoleExit {
+		// Выходная нода видит Telegram — она и пересылает уведомления
+		resp.Notify = s.notifyForExit(node)
+	}
 	return c.JSON(http.StatusOK, resp)
 }
 
