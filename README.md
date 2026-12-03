@@ -323,10 +323,41 @@ docker compose start master
 
 Send changes as pull requests to the `beta` branch; they reach `main` after testing on the beta channel.
 
+Use Linux (or a Linux VM on Windows), Go 1.26.1 or later, and a C compiler such as GCC for
+SQLite via CGO. The frontend CI runs on Node.js 22. Use Node.js 22.12 or later within that
+major release, with npm. Bash and ShellCheck are required for the installer checks.
+
+Run these checks from the repository root.
+
 ```bash
-go test ./...
-cd frontend && npm ci && npm run dev   # proxies /api to localhost:8080
+CGO_ENABLED=1 go test -race ./...
+(cd frontend && npm ci && npm test && npm run build)
+bash -n install.sh
+shellcheck -S warning install.sh scripts/test-install.sh
+bash scripts/test-install.sh
 ```
+
+The installer test uses temporary files and stubbed commands. CI skips the optional Xray
+integration tests by default. To run them locally, use a test Xray binary with matching
+`geoip.dat` and `geosite.dat` files and keep port 10085 free.
+
+```bash
+XRAY_BIN=/path/to/xray XRAY_LOCATION_ASSET=/path/to/assets CGO_ENABLED=1 \
+  go test -count=1 -v ./cmd/agent \
+  -run 'Test(XrayAcceptsTempConfig|SyncFallsBackWithoutBadRules|ApplyConfigHot|AddUsersLive)$'
+```
+
+For local UI development, start the Go backend with throwaway credentials and a fresh
+database on an isolated development machine. This example uses OpenSSL to generate a JWT secret.
+
+```bash
+ADMIN_PASSWORD=local-test-password JWT_SECRET="$(openssl rand -hex 32)" \
+  ADMIN_PATH= MASTER_URL=http://localhost:8080 DB_PATH="$(mktemp -d)/db.sqlite" \
+  CGO_ENABLED=1 go run ./cmd/master
+```
+
+Then run `cd frontend && npm ci && npm run dev` in another terminal. Vite forwards
+`/api` to the backend on port 8080.
 
 | Part | What's inside |
 |---|---|

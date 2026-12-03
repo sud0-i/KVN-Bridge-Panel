@@ -326,10 +326,42 @@ docker compose start master
 
 Изменения присылайте пулреквестом в ветку `beta`; в `main` они попадают после проверки на тестовом канале.
 
+Используйте Linux (или Linux в виртуальной машине на Windows), Go 1.26.1 или новее
+и C-компилятор, например GCC, для работы SQLite через CGO. В CI фронтенд проверяется
+на Node.js 22. Используйте Node.js начиная с 22.12 в этой ветке и npm.
+Для проверки установщика нужны Bash и ShellCheck.
+
+Запустите проверки из корня репозитория.
+
 ```bash
-go test ./...
-cd frontend && npm ci && npm run dev   # проксирует /api на localhost:8080
+CGO_ENABLED=1 go test -race ./...
+(cd frontend && npm ci && npm test && npm run build)
+bash -n install.sh
+shellcheck -S warning install.sh scripts/test-install.sh
+bash scripts/test-install.sh
 ```
+
+Тест установщика использует временные файлы и подменяет внешние команды. По умолчанию CI
+пропускает интеграционные тесты Xray. Для локального запуска подготовьте тестовый бинарник Xray
+с подходящими файлами `geoip.dat` и `geosite.dat`, освободите порт 10085 и запустите тесты.
+
+```bash
+XRAY_BIN=/path/to/xray XRAY_LOCATION_ASSET=/path/to/assets CGO_ENABLED=1 \
+  go test -count=1 -v ./cmd/agent \
+  -run 'Test(XrayAcceptsTempConfig|SyncFallsBackWithoutBadRules|ApplyConfigHot|AddUsersLive)$'
+```
+
+Для разработки интерфейса запустите Go-бэкенд с тестовыми данными для входа и временной базой
+на изолированной машине разработки. В примере OpenSSL создаёт ключ для JWT.
+
+```bash
+ADMIN_PASSWORD=local-test-password JWT_SECRET="$(openssl rand -hex 32)" \
+  ADMIN_PATH= MASTER_URL=http://localhost:8080 DB_PATH="$(mktemp -d)/db.sqlite" \
+  CGO_ENABLED=1 go run ./cmd/master
+```
+
+В другом терминале выполните `cd frontend && npm ci && npm run dev`.
+Vite отправляет запросы `/api` в бэкенд на порту 8080.
 
 | Часть | Что внутри |
 |---|---|
