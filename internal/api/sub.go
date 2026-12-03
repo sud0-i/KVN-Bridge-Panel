@@ -249,6 +249,10 @@ func (s *Server) subscriptionLinks(userID string) ([]string, error) {
 }
 
 func (s *Server) subscription(c echo.Context) error {
+	h := c.Response().Header()
+	h.Set(echo.HeaderCacheControl, "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+
 	lang := pickLang(c.Request().Header.Get("Accept-Language"), c.QueryParam("lang"))
 	tr := subTexts[lang]
 

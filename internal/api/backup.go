@@ -15,6 +15,7 @@ import (
 
 // downloadBackup отдаёт свежую копию базы файлом
 func (s *Server) downloadBackup(c echo.Context) error {
+	c.Response().Header().Set(echo.HeaderCacheControl, "no-store")
 	dir, err := os.MkdirTemp("", "kvn-backup-*")
 	if err != nil {
 		return jsonError(c, http.StatusInternalServerError, "Не удалось создать временный файл")

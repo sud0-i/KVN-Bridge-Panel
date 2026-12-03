@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -93,7 +94,7 @@ func main() {
 	e.HideBanner = true
 	// Реальный IP клиента берём из X-Forwarded-For, который выставляет Caddy
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
-	e.Use(middleware.Logger())
+	e.Use(requestLogger(slog.New(slog.NewJSONHandler(os.Stdout, nil))))
 	e.Use(middleware.Recover())
 	// CORS не нужен: панель и API отдаются с одного домена
 
