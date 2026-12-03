@@ -188,6 +188,11 @@ func TestEnsureSubTokensOnOldDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := gdb.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	gdb.Exec(`CREATE TABLE users (id uuid PRIMARY KEY, name text NOT NULL UNIQUE, traffic_up integer DEFAULT 0,
 		traffic_down integer DEFAULT 0, traffic_quota integer DEFAULT 0, ip_limit integer DEFAULT 5,
 		expires_at datetime, status text DEFAULT 'active', created_at datetime, updated_at datetime)`)
@@ -203,5 +208,72 @@ func TestEnsureSubTokensOnOldDB(t *testing.T) {
 	gdb.Find(&users)
 	if len(users) != 2 || users[0].SubToken == "" || users[0].SubToken == users[1].SubToken {
 		t.Fatalf("токены не выданы: %+v", users)
+	}
+}
+
+func TestUserMutationsStopOnLookupError(t *testing.T) {
+	ev := newEnv(t)
+	admin := ev.adminToken()
+	mutations := []struct{ method, suffix, body string }{
+		{"PATCH", "", `{"name":"new"}`},
+		{"POST", "/reset-traffic", ""},
+		{"POST", "/rotate", `{"what":"link"}`},
+		{"POST", "/rotate", `{"what":"key"}`},
+	}
+	// The zero ID is a sentinel for unexpected writes after a failed lookup.
+	if err := ev.db.Create(&models.User{Name: "sentinel", TrafficUp: 100}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range mutations {
+		rec := ev.do(m.method, "/api/users/missing"+m.suffix, m.body, admin)
+		var payload map[string]string
+		if rec.Code != http.StatusNotFound || json.Unmarshal(rec.Body.Bytes(), &payload) != nil ||
+			payload["error"] != "Пользователь не найден" {
+			t.Fatalf("%s %s: %d %s", m.method, m.suffix, rec.Code, rec.Body)
+		}
+	}
+	sentinel := ev.user("sentinel")
+	if sentinel.ID != "" || sentinel.TrafficUp != 100 {
+		t.Fatalf("unexpected mutation: %+v", sentinel)
+	}
+	if err := ev.db.Migrator().DropTable(&models.User{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range mutations {
+		rec := ev.do(m.method, "/api/users/missing"+m.suffix, m.body, admin)
+		var payload map[string]string
+		if rec.Code != http.StatusInternalServerError || json.Unmarshal(rec.Body.Bytes(), &payload) != nil ||
+			payload["error"] != "Ошибка БД" {
+			t.Fatalf("%s %s: %d %s", m.method, m.suffix, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestUserNameLengthCountsUnicodeCodePoints(t *testing.T) {
+	ev := newEnv(t)
+	admin := ev.adminToken()
+	name := strings.Repeat("я", 64)
+	body := func(name string) string { return `{"name":"` + name + `"}` }
+
+	if rec := ev.do("POST", "/api/users", body(name), admin); rec.Code != http.StatusCreated {
+		t.Fatalf("create with 64 characters: %d %s", rec.Code, rec.Body)
+	}
+	if rec := ev.do("POST", "/api/users", body(name+"я"), admin); rec.Code != http.StatusBadRequest {
+		t.Fatalf("create with 65 characters: %d %s", rec.Code, rec.Body)
+	}
+	path := "/api/users/" + ev.user(name).ID
+	name = strings.Repeat("ю", 64)
+	if rec := ev.do("PATCH", path, body(name), admin); rec.Code != http.StatusOK {
+		t.Fatalf("update with 64 characters: %d %s", rec.Code, rec.Body)
+	}
+	if rec := ev.do("PATCH", path, body(name+"ю"), admin); rec.Code != http.StatusBadRequest {
+		t.Fatalf("update with 65 characters: %d %s", rec.Code, rec.Body)
+	}
+	name = strings.Repeat("щ", 64)
+	if user, err := importLine(name + " exampletoken"); err != nil || user.Name != name {
+		t.Fatalf("import with 64 characters: %q, %v", user.Name, err)
+	}
+	if _, err := importLine(name + "щ exampletoken"); err == nil {
+		t.Fatal("import with 65 characters succeeded")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -45,7 +46,7 @@ func isUniqueErr(err error) bool {
 }
 
 func validateName(name string) error {
-	if name == "" || len(name) > 64 {
+	if name == "" || utf8.RuneCountInString(name) > 64 {
 		return errors.New("Имя должно быть от 1 до 64 символов")
 	}
 	return nil
@@ -59,16 +60,17 @@ func (s *Server) listUsers(c echo.Context) error {
 	return c.JSON(http.StatusOK, users)
 }
 
-func (s *Server) findUser(c echo.Context) (models.User, error) {
+func (s *Server) findUser(id string) (models.User, error) {
 	var user models.User
-	err := s.db.Where("id = ?", c.Param("id")).First(&user).Error
+	err := s.db.Where("id = ?", id).First(&user).Error
+	return user, err
+}
+
+func userLookupError(c echo.Context, err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return user, jsonError(c, http.StatusNotFound, "Пользователь не найден")
+		return jsonError(c, http.StatusNotFound, "Пользователь не найден")
 	}
-	if err != nil {
-		return user, jsonError(c, http.StatusInternalServerError, "Ошибка БД")
-	}
-	return user, nil
+	return jsonError(c, http.StatusInternalServerError, "Ошибка БД")
 }
 
 func (s *Server) createUser(c echo.Context) error {
@@ -136,9 +138,9 @@ func (s *Server) updateUser(c echo.Context) error {
 		return jsonError(c, http.StatusBadRequest, "Лимиты не могут быть отрицательными")
 	}
 
-	user, err := s.findUser(c)
+	user, err := s.findUser(c.Param("id"))
 	if err != nil {
-		return err
+		return userLookupError(c, err)
 	}
 	err = s.db.Model(&models.User{}).Where("id = ?", user.ID).Updates(map[string]any{
 		"name":          req.Name,
@@ -164,9 +166,9 @@ func (s *Server) respondUser(c echo.Context, id string) error {
 }
 
 func (s *Server) resetUserTraffic(c echo.Context) error {
-	user, err := s.findUser(c)
+	user, err := s.findUser(c.Param("id"))
 	if err != nil {
-		return err
+		return userLookupError(c, err)
 	}
 	if err := s.db.Model(&models.User{}).Where("id = ?", user.ID).
 		Updates(map[string]any{"traffic_up": 0, "traffic_down": 0}).Error; err != nil {
@@ -184,9 +186,9 @@ func (s *Server) rotateUser(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return jsonError(c, http.StatusBadRequest, "Неверный формат данных")
 	}
-	user, err := s.findUser(c)
+	user, err := s.findUser(c.Param("id"))
 	if err != nil {
-		return err
+		return userLookupError(c, err)
 	}
 	id := user.ID
 	var update map[string]any
