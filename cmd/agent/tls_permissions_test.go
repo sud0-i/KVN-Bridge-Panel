@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/sud0-i/KVN-Bridge-Panel/internal/protocol"
 )
 
 func TestPrepareXrayTLSKeyRepairsReusedKey(t *testing.T) {
@@ -61,8 +65,58 @@ func TestApplyConfigStartsFailedXrayWithSameConfig(t *testing.T) {
 	if changed, err := a.applyConfig(cfg); err != nil || changed {
 		t.Fatalf("starting failed unit: changed=%v, err=%v", changed, err)
 	}
+	assertPrivateXrayConfig(t, path, cfg)
 	commands, err := os.ReadFile(calls)
 	if err != nil || strings.TrimSpace(string(commands)) != "is-failed --quiet xray\nstart xray" {
 		t.Fatalf("unexpected systemctl calls: %q (%v)", commands, err)
+	}
+}
+
+func assertPrivateXrayConfig(t *testing.T, path string, want []byte) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+		t.Fatalf("unexpected config owner or mode: %s", info.Mode())
+	}
+	if actual, err := os.ReadFile(path); err != nil || !bytes.Equal(actual, want) {
+		t.Fatalf("unexpected config contents: %v", err)
+	}
+}
+
+func TestApplyConfigKeepsNewAndRestoredConfigPrivate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	validator := filepath.Join(dir, "validate")
+	// The validator sees a config that is already private.
+	if err := os.WriteFile(validator, []byte("#!/bin/sh\n[ \"$(stat -c %a \"$4\")\" = 600 ]\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	calls := fakeSystemctl(t)
+	a := &agent{xrayBin: validator, configPath: path, pending: map[string]*protocol.UserTraffic{}}
+	current := []byte("{\"log\":{}}")
+	if changed, err := a.applyConfig(current); err != nil || !changed {
+		t.Fatalf("save: %v, %v", changed, err)
+	}
+	assertPrivateXrayConfig(t, path, current)
+
+	// Fail just the first restart. Let the rollback restart succeed.
+	systemctl, err := exec.LookPath("systemctl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := calls + ".failed"
+	restart := fmt.Sprintf("#!/bin/sh\nif [ ! -e '%s' ]; then touch '%s'; exit 1; fi\n", marker, marker)
+	if err := os.WriteFile(systemctl, []byte(restart), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.applyConfig([]byte("{\"routing\":{}}")); err == nil {
+		t.Fatal("expected a failed restart")
+	}
+	assertPrivateXrayConfig(t, path, current)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -325,7 +326,14 @@ func (a *agent) sync() {
 
 // applyConfig применяет новый конфиг и восстанавливает упавшую службу Xray.
 func (a *agent) applyConfig(cfg []byte) (bool, error) {
+	uid, err := xrayServiceUID()
+	if err != nil {
+		return false, err
+	}
 	if old, err := os.ReadFile(a.configPath); err == nil && bytes.Equal(old, cfg) {
+		if err := prepareXrayPrivateFile(a.configPath, uid); err != nil {
+			return false, err
+		}
 		if exec.Command("systemctl", "is-failed", "--quiet", "xray").Run() == nil {
 			if out, err := exec.Command("systemctl", "start", "xray").CombinedOutput(); err != nil {
 				return false, fmt.Errorf("запуск xray: %v\n%s", err, out)
@@ -338,9 +346,8 @@ func (a *agent) applyConfig(cfg []byte) (bool, error) {
 		return false, err
 	}
 	// Пишем во временный файл рядом: так rename будет атомарным
-	tmp := tempConfigPath(a.configPath)
-	// 0644: служба Xray из официального установщика работает от пользователя nobody
-	if err := os.WriteFile(tmp, cfg, 0o644); err != nil {
+	tmp, err := stageXrayConfig(a.configPath, cfg, uid)
+	if err != nil {
 		return false, err
 	}
 	defer os.Remove(tmp)
@@ -372,7 +379,7 @@ func (a *agent) applyConfig(cfg []byte) (bool, error) {
 	if out, err := exec.Command("systemctl", "restart", "xray").CombinedOutput(); err != nil {
 		restartErr := fmt.Errorf("перезапуск xray: %v\n%s", err, out)
 		if len(old) > 0 {
-			if err := writeFileAtomic(a.configPath, old, 0o644); err != nil {
+			if err := restoreXrayConfig(a.configPath, old, uid); err != nil {
 				return true, fmt.Errorf("%w; восстановление конфига: %v", restartErr, err)
 			}
 			if rollbackOut, err := exec.Command("systemctl", "restart", "xray").CombinedOutput(); err != nil {
@@ -382,6 +389,34 @@ func (a *agent) applyConfig(cfg []byte) (bool, error) {
 		return true, restartErr
 	}
 	return true, nil
+}
+
+func stageXrayConfig(path string, data []byte, uid int) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(tempConfigPath(path))+".*.json")
+	if err != nil {
+		return "", err
+	}
+	tmp := file.Name()
+	_, writeErr := file.Write(data)
+	closeErr := file.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := prepareXrayPrivateFile(tmp, uid); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return tmp, nil
+}
+
+func restoreXrayConfig(path string, data []byte, uid int) error {
+	tmp, err := stageXrayConfig(path, data, uid)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	return os.Rename(tmp, path)
 }
 
 // tempConfigPath — имя временного файла рядом с конфигом. Оно обязано

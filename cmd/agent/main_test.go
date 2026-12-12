@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,7 @@ func TestSyncFallsBackWithoutBadRules(t *testing.T) {
 	fakeBin := t.TempDir()
 	os.WriteFile(filepath.Join(fakeBin, "systemctl"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
 	t.Setenv("PATH", fakeBin+":"+os.Getenv("PATH"))
+	t.Setenv("XRAY_USER", strconv.Itoa(os.Geteuid()))
 
 	master := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(protocol.SyncResponse{

@@ -138,23 +138,27 @@ func prepareXrayTLSKey(path string) error {
 	if err != nil {
 		return err
 	}
+	return prepareXrayPrivateFile(path, uid)
+}
+
+func prepareXrayPrivateFile(path string, uid int) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("ключ Xray %s должен быть обычным файлом", path)
+		return fmt.Errorf("файл Xray %s должен быть обычным файлом", path)
 	}
 	if info.Mode().Perm() != 0o600 {
 		if err := os.Chmod(path, 0o600); err != nil {
-			return fmt.Errorf("права ключа Xray: %w", err)
+			return fmt.Errorf("права файла Xray: %w", err)
 		}
 	}
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok && int(stat.Uid) == uid {
 		return nil
 	}
 	if err := os.Chown(path, uid, -1); err != nil {
-		return fmt.Errorf("владелец ключа Xray (UID %d): %w", uid, err)
+		return fmt.Errorf("владелец файла Xray (UID %d): %w", uid, err)
 	}
 	return nil
 }

@@ -30,6 +30,7 @@ func fakeXray(version string) []byte {
 
 // fakeSystemctl подменяет systemctl и возвращает файл, куда пишутся его вызовы
 func fakeSystemctl(t *testing.T) string {
+	t.Setenv("XRAY_USER", fmt.Sprint(os.Geteuid()))
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls")
 	os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> "+log+"\n"), 0o755)
