@@ -63,6 +63,7 @@ COPY --from=awg-builder /out/bin/ ./build/awg_linux_amd64/
 COPY --from=awg-builder /out/source/ ./licenses/awg/
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 COPY ansible/ ./ansible/
+RUN ansible-playbook -i 'localhost,' --syntax-check ansible/deploy_node.yml
 COPY internal/website/index.html ./internal/website/index.html
 
 EXPOSE 8080

@@ -16,11 +16,19 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
-      - name: Report optional Xray integration tests
+      - name: Install pinned Xray integration fixture
         run: |
-          if [ -z "${XRAY_BIN:-}" ]; then
-            echo "::notice::Xray integration tests are skipped because XRAY_BIN is unset. See the development guide for running them locally."
-          fi
+          dir="$RUNNER_TEMP/kvn-xray"
+          mkdir -p "$dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip \
+            --output "$dir/xray.zip"
+          echo "23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae  $dir/xray.zip" | sha256sum --check
+          unzip -q "$dir/xray.zip" -d "$dir"
+          test -x "$dir/xray"
+          test -s "$dir/geoip.dat"
+          test -s "$dir/geosite.dat"
+          printf 'XRAY_BIN=%s/xray\nXRAY_LOCATION_ASSET=%s\n' "$dir" "$dir" >> "$GITHUB_ENV"
       - run: CGO_ENABLED=1 go test -race ./...
 
   frontend:

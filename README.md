@@ -337,8 +337,9 @@ shellcheck -S warning install.sh scripts/test-install.sh
 bash scripts/test-install.sh
 ```
 
-The installer test uses temporary files and stubbed commands. CI skips the optional Xray
-integration tests by default. To run them locally, use a test Xray binary with matching
+The installer test uses temporary files and stubbed commands. CI runs the Xray integration
+tests with a checksum-verified Xray 26.3.27 fixture. The Docker build checks the Ansible
+playbook syntax without connecting to any nodes. To run the Xray tests locally, use a test binary with matching
 `geoip.dat` and `geosite.dat` files and keep port 10085 free.
 
 ```bash
