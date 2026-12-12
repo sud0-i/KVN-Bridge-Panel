@@ -29,13 +29,18 @@ type fakeSSHD struct {
 	mu      sync.Mutex
 	pty     string
 	sizes   []string
+	exec    func(string) (string, uint32)
 }
 
 func newFakeSSHD(t *testing.T, allowed ssh.PublicKey) *fakeSSHD {
+	return newFakeSSHDWithExec(t, allowed, nil)
+}
+
+func newFakeSSHDWithExec(t *testing.T, allowed ssh.PublicKey, exec func(string) (string, uint32)) *fakeSSHD {
 	t.Helper()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	hostKey, _ := ssh.NewSignerFromKey(priv)
-	f := &fakeSSHD{allowed: allowed}
+	f := &fakeSSHD{allowed: allowed, exec: exec}
 	cfg := &ssh.ServerConfig{PublicKeyCallback: func(m ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 		if m.User() == "root" && f.allowed != nil && bytes.Equal(k.Marshal(), f.allowed.Marshal()) {
 			return nil, nil
@@ -75,6 +80,18 @@ func (f *fakeSSHD) serve(c net.Conn, cfg *ssh.ServerConfig) {
 		go func() {
 			for r := range creqs {
 				switch r.Type {
+				case "exec":
+					var msg struct{ Command string }
+					if f.exec == nil || ssh.Unmarshal(r.Payload, &msg) != nil {
+						r.Reply(false, nil)
+						continue
+					}
+					r.Reply(true, nil)
+					out, code := f.exec(msg.Command)
+					ch.Write([]byte(out))
+					ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{code}))
+					ch.Close()
+					return
 				case "pty-req":
 					n := binary.BigEndian.Uint32(r.Payload)
 					cols := binary.BigEndian.Uint32(r.Payload[4+n:])

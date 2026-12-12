@@ -8,9 +8,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -102,14 +105,49 @@ func checkNodePort(ctx context.Context, name, address string) diagnosticCheck {
 }
 
 func checkNodeSite(ctx context.Context, name, host, origin string) diagnosticCheck {
+	return checkNodeSiteOnNetwork(ctx, name, host, origin, "tcp")
+}
+
+var sharedIPv4 = netip.MustParsePrefix("100.64.0.0/10")
+
+func publicSiteAddress(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && isPublicDiagnosticIP(ip)
+}
+
+func isPublicDiagnosticIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.Zone() == "" && ip.IsGlobalUnicast() &&
+		!ip.IsPrivate() && !sharedIPv4.Contains(ip)
+}
+
+func checkNodeSiteOnNetwork(ctx context.Context, name, host, origin, network string) diagnosticCheck {
 	dialer := net.Dialer{Timeout: 4 * time.Second}
+	if network != "tcp" {
+		dialer.Control = func(_, address string, _ syscall.RawConn) error {
+			if !publicSiteAddress(address) {
+				return fmt.Errorf("non-public DNS address: %s", address)
+			}
+			return nil
+		}
+	}
 	tr := &http.Transport{DisableKeepAlives: true}
-	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+	var peer string
+	tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return dialer.DialContext(ctx, network, origin)
 	}
 	client := &http.Client{
 		Transport: tr, Timeout: 5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	if network != "tcp" {
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			GotConn: func(info httptrace.GotConnInfo) { peer = info.Conn.RemoteAddr().String() },
+		})
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+host+"/", nil)
 	if err != nil {
@@ -121,6 +159,9 @@ func checkNodeSite(ctx context.Context, name, host, origin string) diagnosticChe
 	}
 	defer res.Body.Close()
 	result := res.Status
+	if network != "tcp" {
+		result += " · " + peer
+	}
 	if res.TLS != nil && len(res.TLS.PeerCertificates) > 0 {
 		result += " · TLS " + res.TLS.PeerCertificates[0].NotAfter.UTC().Format(time.DateOnly)
 	}
@@ -134,16 +175,26 @@ func (s *Server) nodeDiagnostics(c echo.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(c.Request().Context(), 15*time.Second)
 	defer cancel()
-	checks := make(chan diagnosticCheck, 4)
+	checks := make(chan diagnosticCheck)
 	count := 1
 	go func() { checks <- checkNodePort(ctx, "tcp", net.JoinHostPort(node.IP, "443")) }()
+	addDomainChecks := func(name, domain string) {
+		for _, family := range []string{"4", "6"} {
+			count++
+			go func() {
+				checks <- checkNodeSiteOnNetwork(ctx, name+family, domain, net.JoinHostPort(domain, "443"), "tcp"+family)
+			}()
+		}
+	}
 	if validSelfStealDomain(node.SelfStealDomain) {
+		addDomainChecks("site_ipv", node.SelfStealDomain)
 		count++
 		go func() {
 			checks <- checkNodeSite(ctx, "direct", node.SelfStealDomain, net.JoinHostPort(node.IP, "443"))
 		}()
 	}
 	if validSelfStealDomain(node.CDNDomain) {
+		addDomainChecks("cdn_ipv", node.CDNDomain)
 		count += 2
 		go func() {
 			checks <- checkNodePort(ctx, "cdn_tcp", net.JoinHostPort(node.CDNDomain, "8443"))

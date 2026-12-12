@@ -109,6 +109,7 @@ func (s *Server) Register(e *echo.Echo) {
 
 	api.GET("/nodes", s.listNodes, admin)
 	api.GET("/nodes/:ip/diagnostics", s.nodeDiagnostics, admin, loginLimiter)
+	api.POST("/nodes/:ip/diagnostics/egress", s.nodeEgressDiagnostics, admin, loginLimiter)
 	api.POST("/nodes", s.createNode, admin)
 	api.PATCH("/nodes/:ip", s.updateNode, admin)
 	api.POST("/nodes/:ip/self-steal", s.enableSelfSteal, admin)
