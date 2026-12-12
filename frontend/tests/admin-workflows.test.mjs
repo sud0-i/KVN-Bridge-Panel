@@ -153,3 +153,13 @@ test('a late deployment dismissal keeps the next deployment form open', async (c
   timers[0]()
   assert.equal(store.nodeModal.value.ip, '192.0.2.2')
 })
+
+test('terminal ticket request uses cancellation and rejects an invalid successful response', async (ctx) => {
+  const controller = new AbortController()
+  stubFetch(ctx, async (path, options) => {
+    assert.equal(path, 'api/nodes/192.0.2.1/terminal')
+    assert.equal(options.signal, controller.signal)
+    return json(null)
+  })
+  await assert.rejects(store.terminalTicket({ IP: '192.0.2.1' }, '123456', controller.signal), /Unexpected response from the panel/)
+})

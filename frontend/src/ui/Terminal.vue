@@ -6,6 +6,8 @@ import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import Icon from './Icon.vue'
 import { t } from '../i18n'
 import { twofa, terminalTicket, nodeName } from '../store'
+import { runTerminalConnection } from './terminalConnection.js'
+import { activateDialog } from './dialogFocus.js'
 
 const props = defineProps({ node: { type: Object, required: true } })
 const emit = defineEmits(['close', 'go'])
@@ -20,13 +22,16 @@ const line = ref('')
 const ctrl = ref(false)
 const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false
 
+const dialog = ref(null)
 const box = ref(null)
+let deactivateDialog
 const codeInput = ref(null)
 let term = null
 let fit = null
 let ws = null
 let ro = null
 let toastTimer = null
+let connection = null
 
 const enc = new TextEncoder()
 const sendRaw = (s) => { if (ws?.readyState === WebSocket.OPEN) ws.send(enc.encode(s)) }
@@ -61,27 +66,38 @@ const pasteClipboard = async () => {
 const copySelection = () => copyText(term?.getSelection())
 
 const connect = async () => {
+  if (connection || !code.value) return
+  const attempt = new AbortController()
+  connection = attempt
   error.value = ''
+  reason.value = ''
   state.value = 'connecting'
-  let ticket
   try {
-    ticket = await terminalTicket(props.node, code.value)
-  } catch (e) {
-    error.value = e.message
-    state.value = 'code'
+    await runTerminalConnection(attempt.signal, () => terminalTicket(props.node, code.value, attempt.signal), async () => {
+      code.value = ''
+      state.value = 'preparing'
+      await nextTick()
+      if (!attempt.signal.aborted) await startTerm(attempt.signal)
+    }, openSocket)
+  } catch (failure) {
+    if (attempt.signal.aborted) return
+    disposeTerm()
+    error.value = failure.message || t('tm.connectFail')
     code.value = ''
+    state.value = 'code'
     nextTick(() => codeInput.value?.focus())
-    return
+  } finally {
+    if (connection === attempt) connection = null
   }
-  code.value = ''
-  state.value = 'open'
-  await nextTick()
-  await startTerm()
+}
+
+function openSocket(ticket) {
   const u = new URL('api/terminal', window.location.href)
   u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
   u.hash = ''
   u.search = new URLSearchParams({ ticket, cols: term.cols, rows: term.rows })
   ws = new WebSocket(u)
+  state.value = 'open'
   ws.binaryType = 'arraybuffer'
   ws.onmessage = (ev) => {
     if (typeof ev.data !== 'string') {
@@ -93,12 +109,14 @@ const connect = async () => {
     if (m.type === 'error') { term.write(`\r\n\x1b[31m${m.message}\x1b[0m\r\n`); reason.value = m.message }
     if (m.type === 'closed') reason.value = m.reason
   }
+  ws.onerror = () => { reason.value ||= t('tm.connectFail') }
   ws.onclose = () => { state.value = 'closed'; ws = null }
 }
 
-const startTerm = async () => {
+const startTerm = async (signal) => {
   if (term) { term.reset(); return }
   const [{ Terminal }, { FitAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/xterm/css/xterm.css')])
+  if (signal.aborted) return
   term = new Terminal({
     fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
     fontSize: touch ? 13 : 14,
@@ -128,11 +146,11 @@ const startTerm = async () => {
     if (e.shiftKey && k === 'c') { e.preventDefault(); copySelection(); return false }
     return true
   })
-  box.value.addEventListener('contextmenu', (e) => {
+  box.value.oncontextmenu = (e) => {
     e.preventDefault()
     if (term.hasSelection()) copySelection()
     else pasteClipboard()
-  })
+  }
   ro = new ResizeObserver(() => { try { fit.fit() } catch (e) { /* скрыт */ } })
   ro.observe(box.value)
 }
@@ -153,27 +171,41 @@ const sendLine = () => {
   line.value = ''
 }
 
-const close = () => { ws?.close(); emit('close') }
-const onKey = (e) => { if (e.key === 'Escape' && state.value !== 'open') close() }
+function disposeTerm() {
+  ro?.disconnect()
+  ro = null
+  if (box.value) box.value.oncontextmenu = null
+  term?.dispose()
+  term = null
+  fit = null
+}
+
+function stopConnection() {
+  connection?.abort()
+  connection = null
+  if (ws) {
+    ws.onmessage = ws.onerror = ws.onclose = null
+    ws.close()
+    ws = null
+  }
+}
+const close = () => { stopConnection(); emit('close') }
 const needs2fa = computed(() => twofa.value && !twofa.value.enabled)
 
 onMounted(() => {
-  window.addEventListener('keydown', onKey)
-  document.body.style.overflow = 'hidden'
+  deactivateDialog = activateDialog(dialog.value, () => { if (state.value !== 'open') close() })
   nextTick(() => codeInput.value?.focus())
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey)
-  document.body.style.overflow = ''
-  ws?.close()
-  ro?.disconnect()
-  term?.dispose()
+  stopConnection()
+  disposeTerm()
+  deactivateDialog?.()
   clearTimeout(toastTimer)
 })
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 bg-ground flex flex-col h-[100dvh]" role="dialog" aria-modal="true" :aria-label="t('tm.title', { name: nodeName(node) })">
+  <div ref="dialog" tabindex="-1" class="fixed inset-0 z-50 bg-ground flex flex-col h-[100dvh]" role="dialog" aria-modal="true" :aria-label="t('tm.title', { name: nodeName(node) })">
     <header class="flex items-center gap-3 px-4 py-2.5 border-b border-line bg-side">
       <span class="font-medium truncate">{{ t('tm.title', { name: nodeName(node) }) }}</span>
       <span class="font-mono text-xs text-dim hidden sm:inline">root@{{ node.IP }}</span>
@@ -201,8 +233,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <p v-if="state === 'preparing'" class="p-4 text-mute" role="status">{{ t('tm.connecting') }}</p>
+
     <!-- Терминал -->
-    <div v-show="state === 'open' || state === 'closed'" class="flex-1 min-h-0 relative">
+    <div v-show="state === 'preparing' || state === 'open' || state === 'closed'" class="flex-1 min-h-0 relative">
       <div ref="box" class="absolute inset-0 p-2"></div>
       <div v-if="state === 'closed'" class="absolute inset-x-0 bottom-4 flex justify-center px-4">
         <div class="bg-side border border-line rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 shadow-xl">

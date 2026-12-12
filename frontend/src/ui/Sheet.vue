@@ -1,19 +1,21 @@
 <script setup>
 // Окно: по центру на компьютере, шторка снизу на телефоне. Esc и клик по фону закрывают.
-import { onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { activateDialog } from './dialogFocus.js'
 import Icon from './Icon.vue'
 import { t } from '../i18n'
 
 defineProps({ title: { type: String, required: true }, wide: Boolean })
 const emit = defineEmits(['close'])
-const onKey = (e) => { if (e.key === 'Escape') emit('close') }
-onMounted(() => { document.addEventListener('keydown', onKey); document.body.style.overflow = 'hidden' })
-onBeforeUnmount(() => { document.removeEventListener('keydown', onKey); document.body.style.overflow = '' })
+const dialog = ref(null)
+let deactivateDialog
+onMounted(() => { deactivateDialog = activateDialog(dialog.value, () => emit('close')) })
+onBeforeUnmount(() => deactivateDialog?.())
 </script>
 
 <template>
   <div class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" @click.self="emit('close')">
-    <div role="dialog" aria-modal="true" :aria-label="title"
+    <div ref="dialog" tabindex="-1" role="dialog" aria-modal="true" :aria-label="title"
       :class="['bg-surf border border-line w-full shadow-2xl flex flex-col max-h-[92vh] rounded-t-2xl sm:rounded-2xl', wide ? 'sm:max-w-2xl' : 'sm:max-w-md']">
       <div class="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
         <h3 class="text-lg font-semibold">{{ title }}</h3>

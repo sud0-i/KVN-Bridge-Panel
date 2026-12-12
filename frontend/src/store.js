@@ -621,11 +621,12 @@ export const setKeysOnly = async (node, on) => {
 }
 
 // Пропуск в терминал: свежий код 2FA → одноразовый ticket для WebSocket
-export const terminalTicket = async (node, code) => {
-  const res = await apiCall(`api/nodes/${encodeURIComponent(node.IP)}/terminal`, { method: 'POST', body: JSON.stringify({ code }) })
+export const terminalTicket = async (node, code, signal) => {
+  const res = await apiCall(`api/nodes/${encodeURIComponent(node.IP)}/terminal`, { method: 'POST', body: JSON.stringify({ code }), signal })
   const data = await res.json().catch(() => ({}))
   if (res.status === 429) throw new Error(t('tooManyAttempts'))
-  if (!res.ok) throw new Error(data.error || res.statusText)
+  if (!res.ok) throw new Error(data?.error || res.statusText || t('httpError', { status: res.status }))
+  if (typeof data?.ticket !== 'string' || !data.ticket) throw new Error(t('invalidResponse'))
   return data.ticket
 }
 

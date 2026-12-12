@@ -132,7 +132,7 @@ export const messages = {
     },
     tm: {
       open: 'Терминал', title: 'Терминал: {name}', codeHint: 'Для входа в терминал нужен свежий код из приложения-аутентификатора — на каждую сессию.',
-      codeLabel: 'Код из приложения', connect: 'Подключиться', connecting: 'Подключаемся…', need2fa: 'Терминал работает только с включённым двухфакторным входом.',
+      codeLabel: 'Код из приложения', connect: 'Подключиться', connecting: 'Подключаемся…', connectFail: 'Не удалось подключить терминал. Повтори попытку.', need2fa: 'Терминал работает только с включённым двухфакторным входом.',
       go2fa: 'Включить в настройках', closed: 'Сессия закрыта', reconnect: 'Подключиться снова', close: 'Закрыть',
       copied: 'Скопировано', pasteFail: 'Браузер не дал прочитать буфер обмена — вставьте текст в строку ниже.',
       line: 'Команда', send: 'Отправить', paste: 'Вставить', copy: 'Копировать', idle: 'Сессия закроется после {n} минут без ввода.',
@@ -482,7 +482,7 @@ export const messages = {
     },
     tm: {
       open: 'Terminal', title: 'Terminal: {name}', codeHint: 'Opening a terminal needs a fresh code from your authenticator app — one per session.',
-      codeLabel: 'App code', connect: 'Connect', connecting: 'Connecting…', need2fa: 'The terminal only works with two-factor sign-in enabled.',
+      codeLabel: 'App code', connect: 'Connect', connecting: 'Connecting…', connectFail: 'Could not connect the terminal. Try again.', need2fa: 'The terminal only works with two-factor sign-in enabled.',
       go2fa: 'Enable in settings', closed: 'Session closed', reconnect: 'Connect again', close: 'Close',
       copied: 'Copied', pasteFail: 'The browser did not allow reading the clipboard — paste the text into the line below.',
       line: 'Command', send: 'Send', paste: 'Paste', copy: 'Copy', idle: 'The session closes after {n} minutes without input.',
