@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 const externalKey = "external_sources"
 const externalSourceLimit = 8
 const externalSelectedLimit = 16
+const externalProbeBatch = 32
 
 type externalRequest struct {
 	URL       string `json:"url"`
@@ -37,6 +39,8 @@ type externalSource struct {
 	Request     externalRequest   `json:"request"`
 	All         bool              `json:"all"`
 	Selected    []string          `json:"selected"`
+	Allow       string            `json:"allow_keywords"`
+	Deny        string            `json:"deny_keywords"`
 	Profiles    []externalProfile `json:"profiles"`
 	AttemptedAt time.Time         `json:"attempted_at"`
 	FetchedAt   time.Time         `json:"fetched_at"`
@@ -90,14 +94,19 @@ func safeExternalSource(src externalSource) map[string]any {
 	}
 	profiles := make([]map[string]any, 0, len(src.Profiles))
 	for _, p := range src.Profiles {
+		address := ""
+		if u, err := url.Parse(p.Link); err == nil {
+			address = u.Hostname()
+		}
 		profiles = append(profiles, map[string]any{
-			"id": p.ID, "name": p.Name, "healthy": p.Healthy, "checked_at": p.CheckedAt,
+			"id": p.ID, "name": p.Name, "address": address, "healthy": p.Healthy, "checked_at": p.CheckedAt,
 		})
 	}
 	cfg := src.Request
 	cfg.URL, cfg.HWID = "", ""
 	return map[string]any{
 		"id": src.ID, "name": src.Name, "all": src.All, "selected": src.Selected, "request": cfg,
+		"allow_keywords": src.Allow, "deny_keywords": src.Deny,
 		"host": host, "has_hwid": src.Request.HWID != "", "profiles": profiles,
 		"fetched_at": src.FetchedAt, "attempted_at": src.AttemptedAt, "error": src.Error,
 	}
@@ -122,6 +131,8 @@ func (s *Server) saveExternalSource(c echo.Context) error {
 		RemoveHWID bool            `json:"remove_hwid"`
 		All        bool            `json:"all"`
 		Selected   []string        `json:"selected"`
+		Allow      *string         `json:"allow_keywords"`
+		Deny       *string         `json:"deny_keywords"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return jsonError(c, http.StatusBadRequest, "Некорректные данные источника")
@@ -129,6 +140,11 @@ func (s *Server) saveExternalSource(c echo.Context) error {
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" || len(req.Name) > 160 || len(req.Selected) > externalSelectedLimit || len(req.Request.URL) > 4096 {
 		return jsonError(c, http.StatusBadRequest, "Укажите имя и выберите до 16 серверов")
+	}
+	for _, filter := range []*string{req.Allow, req.Deny} {
+		if filter != nil && (len(*filter) > 1024 || strings.ContainsRune(*filter, 0)) {
+			return jsonError(c, http.StatusBadRequest, "Список ключевых слов слишком длинный или содержит недопустимый символ")
+		}
 	}
 	for _, h := range []string{req.Request.UserAgent, req.Request.HWID, req.Request.OS, req.Request.OSVersion, req.Request.Model} {
 		if len(h) > 256 || strings.ContainsAny(h, "\r\n\x00") {
@@ -161,14 +177,20 @@ func (s *Server) saveExternalSource(c echo.Context) error {
 		if _, err := externalURL(req.Request.URL); err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, "Укажите HTTPS-ссылку на внешний источник")
 		}
-		if result.Request.URL != req.Request.URL {
-			result.Profiles, req.Selected = nil, nil
-			result.FetchedAt = time.Time{}
-		}
 		for _, id := range req.Selected {
-			if !slices.ContainsFunc(result.Profiles, func(p externalProfile) bool { return p.ID == id }) {
+			if !slices.Contains(result.Selected, id) && !slices.ContainsFunc(result.Profiles, func(p externalProfile) bool { return p.ID == id }) {
 				return echo.NewHTTPError(http.StatusBadRequest, "Список серверов изменился. Обновите карточку источника")
 			}
+		}
+		if result.Request.URL != req.Request.URL {
+			result.Profiles = nil
+			result.FetchedAt = time.Time{}
+		}
+		if req.Allow != nil {
+			result.Allow = strings.TrimSpace(*req.Allow)
+		}
+		if req.Deny != nil {
+			result.Deny = strings.TrimSpace(*req.Deny)
 		}
 		if result.Request != req.Request {
 			result.AttemptedAt, result.Error = time.Time{}, ""
@@ -250,6 +272,36 @@ func userExternalIDs(raw string) []string {
 	return ids
 }
 
+func externalKeywords(raw string) []string {
+	words := []string{}
+	for _, field := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == '\n' }) {
+		if word := strings.ToLower(strings.TrimSpace(field)); word != "" {
+			words = append(words, word)
+		}
+	}
+	return words
+}
+
+func externalProfileSelector(src externalSource) func(externalProfile) bool {
+	allow, deny := externalKeywords(src.Allow), externalKeywords(src.Deny)
+	return func(profile externalProfile) bool {
+		if len(src.Selected) != 0 && !slices.Contains(src.Selected, profile.ID) {
+			return false
+		}
+		if len(allow)+len(deny) == 0 {
+			return true
+		}
+		targets := []string{strings.ToLower(profile.Name)}
+		if u, err := url.Parse(profile.Link); err == nil {
+			targets = append(targets, strings.ToLower(u.Hostname()))
+		}
+		matches := func(word string) bool {
+			return slices.ContainsFunc(targets, func(target string) bool { return strings.Contains(target, word) })
+		}
+		return !slices.ContainsFunc(deny, matches) && (len(allow) == 0 || slices.ContainsFunc(allow, matches))
+	}
+}
+
 func externalProfilesForUser(list []externalSource, userIDs []string) []externalProfile {
 	var out []externalProfile
 	seen := map[string]bool{}
@@ -257,8 +309,9 @@ func externalProfilesForUser(list []externalSource, userIDs []string) []external
 		if !src.All && !slices.Contains(userIDs, src.ID) {
 			continue
 		}
+		selected := externalProfileSelector(src)
 		for _, p := range src.Profiles {
-			if !p.Healthy || !slices.Contains(src.Selected, p.ID) {
+			if !p.Healthy || !selected(p) {
 				continue
 			}
 			authenticatedEndpoint := p.Link
@@ -309,9 +362,8 @@ func (s *Server) refreshExternalSource(ctx context.Context, src externalSource) 
 				profiles[i].CheckedAt, profiles[i].Healthy, profiles[i].Failures = old.CheckedAt, old.Healthy, old.Failures
 			}
 		}
-		current.Selected = slices.DeleteFunc(current.Selected, func(id string) bool {
-			return !slices.ContainsFunc(profiles, func(p externalProfile) bool { return p.ID == id })
-		})
+		// Keep explicit selections if their servers disappear. Turning the last
+		// missing selection into an empty list would publish the whole source.
 		current.Profiles, current.FetchedAt, current.Error = profiles, current.AttemptedAt, ""
 		return nil
 	})
@@ -367,8 +419,24 @@ func (s *Server) checkExternalSources(ctx context.Context) {
 		task
 		healthy bool
 	}
+	tasks := []task{}
+	for _, src := range list {
+		selected := externalProfileSelector(src)
+		for _, p := range src.Profiles {
+			if selected(p) && s.now().Sub(p.CheckedAt) >= 5*time.Minute {
+				tasks = append(tasks, task{src.ID, p})
+			}
+		}
+	}
+	// Older and never-tested profiles get a turn across fetch cycles. Bound
+	// each batch now that an empty selection can match a full subscription.
+	slices.SortStableFunc(tasks, func(a, b task) int { return a.profile.CheckedAt.Compare(b.profile.CheckedAt) })
+	tasks = tasks[:min(externalProbeBatch, len(tasks))]
+	if len(tasks) == 0 {
+		return
+	}
 	work := make(chan task)
-	results := make(chan result, externalSourceLimit*externalSelectedLimit)
+	results := make(chan result, len(tasks))
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
@@ -379,12 +447,8 @@ func (s *Server) checkExternalSources(ctx context.Context) {
 			}
 		})
 	}
-	for _, src := range list {
-		for _, p := range src.Profiles {
-			if slices.Contains(src.Selected, p.ID) && s.now().Sub(p.CheckedAt) >= 5*time.Minute {
-				work <- task{src.ID, p}
-			}
-		}
+	for _, task := range tasks {
+		work <- task
 	}
 	close(work)
 	wg.Wait()
@@ -426,11 +490,9 @@ func checkExternalProfile(ctx context.Context, profile externalProfile) bool {
 }
 
 func recordExternalHealth(src *externalSource, profile externalProfile, healthy bool, now time.Time) {
-	if !slices.Contains(src.Selected, profile.ID) {
-		return
-	}
+	selected := externalProfileSelector(*src)
 	for i, p := range src.Profiles {
-		if p.ID != profile.ID || p.Link != profile.Link {
+		if p.ID != profile.ID || p.Link != profile.Link || !selected(p) {
 			continue
 		}
 		p.CheckedAt = now

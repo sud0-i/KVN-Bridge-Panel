@@ -229,7 +229,9 @@ VLESS profile using the selected user's access. It reports the public egress IP 
 The panel Docker image includes the diagnostic Xray client.
 
 Under **Settings → External subscriptions**, add an HTTPS source containing plain-text or
-Base64 VLESS links (TCP or XHTTP over TLS or REALITY), then select the servers to share.
+Base64 VLESS links (TCP or XHTTP over TLS or REALITY). With no manual selection, all working
+servers that pass the filters are shared. Keywords match server names and addresses
+case-insensitively. The blocklist takes precedence.
 Assign the source from a user's card or enable **Available to everyone** on the source
 (off by default). The panel refreshes the list roughly every 30 minutes and checks selected
 servers roughly every five minutes. It keeps the last successful list when fetching fails.

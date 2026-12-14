@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Sheet from './Sheet.vue'
 import { t } from '../i18n'
 import { apiCall, fmtDateTime, readError } from '../store'
@@ -10,6 +10,12 @@ const draft = ref(null)
 const busy = ref(false)
 const error = ref('')
 const base = 'api/external-sources'
+const missingSelections = computed(() => {
+  const value = draft.value
+  if (!value) return []
+  const present = new Set(value.profiles.map(p => p.id))
+  return value.selected.filter(id => !present.has(id))
+})
 
 async function request(path, method = 'GET', body) {
   busy.value = true
@@ -30,8 +36,9 @@ function open(source) {
   error.value = ''
   draft.value = source ? {
     ...source, request: { ...source.request }, selected: [...(source.selected || [])], remove_hwid: false,
+    allow_keywords: source.allow_keywords || '', deny_keywords: source.deny_keywords || '',
   } : {
-    name: '', all: false, selected: [], profiles: [], remove_hwid: false,
+    name: '', all: false, selected: [], profiles: [], remove_hwid: false, allow_keywords: '', deny_keywords: '',
     request: { url: '', user_agent: '', hwid: '', os: '', os_version: '', model: '' },
   }
 }
@@ -45,7 +52,10 @@ async function save() {
   const value = draft.value
   if (!value) return null
   const result = await request(value.id ? base + '/' + value.id : base, value.id ? 'PUT' : 'POST',
-    { name: value.name, all: value.all, selected: value.selected, request: value.request, remove_hwid: value.remove_hwid })
+    {
+      name: value.name, all: value.all, selected: value.selected, request: value.request, remove_hwid: value.remove_hwid,
+      allow_keywords: value.allow_keywords, deny_keywords: value.deny_keywords,
+    })
   if (result) {
     sources.value = [...sources.value.filter(x => x.id !== result.id), result]
     open(result)
@@ -111,13 +121,35 @@ onMounted(load)
       <label class="flex items-center gap-2 text-sm">
         <input v-model="draft.all" type="checkbox" :disabled="busy"> {{ t('external.all') }}
       </label>
+      <div class="grid gap-2 sm:grid-cols-2">
+        <label class="grid gap-1">
+          <span class="label">{{ t('external.allow') }}</span>
+          <textarea v-model="draft.allow_keywords" class="input" rows="2" maxlength="1024" :disabled="busy"></textarea>
+        </label>
+        <label class="grid gap-1">
+          <span class="label">{{ t('external.deny') }}</span>
+          <textarea v-model="draft.deny_keywords" class="input" rows="2" maxlength="1024" :disabled="busy"></textarea>
+        </label>
+      </div>
+      <p class="hint">{{ t('external.filterHint') }}</p>
       <div v-if="draft.id" class="grid gap-2">
         <p class="hint">{{ t('external.fetched') }} · {{ date(draft.fetched_at) }}</p>
         <p v-if="draft.error" class="text-sm text-err" role="alert">{{ t('external.fetchError', { reason: draft.error }) }}</p>
         <p v-if="draft.profiles.length" class="label">{{ t('external.select') }}</p>
+        <p v-if="!draft.selected.length" class="hint">{{ t('external.autoSelect') }}</p>
+        <div v-if="missingSelections.length" class="flex flex-wrap items-center gap-2">
+          <p class="hint">{{ t('external.missing', { count: missingSelections.length }) }}</p>
+          <button type="button" class="btn" :disabled="busy"
+            @click="draft.selected = draft.selected.filter(id => !missingSelections.includes(id))">
+            {{ t('external.clearMissing') }}
+          </button>
+        </div>
         <label v-for="profile in draft.profiles" :key="profile.id" class="flex items-start gap-2 text-sm">
           <input v-model="draft.selected" :value="profile.id" type="checkbox" :disabled="busy || (draft.selected.length >= 16 && !draft.selected.includes(profile.id))">
-          <span class="break-all">{{ profile.name }} <span class="hint">· {{ profile.healthy ? t('external.working') : t('external.waiting') }} · {{ date(profile.checked_at) }}</span></span>
+          <span class="break-all">
+            {{ profile.name }} <span v-if="profile.address && profile.address !== profile.name" class="hint">· {{ profile.address }}</span>
+            <span class="hint">· {{ profile.healthy ? t('external.working') : t('external.waiting') }} · {{ date(profile.checked_at) }}</span>
+          </span>
         </label>
       </div>
       <div class="flex flex-wrap gap-2">

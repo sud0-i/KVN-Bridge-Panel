@@ -65,6 +65,30 @@ func TestExternalSourcesAssignmentAndHealth(t *testing.T) {
 	}
 }
 
+func TestExternalSourcesAutomaticSelectionAndKeywordFilters(t *testing.T) {
+	munich := externalProfile{ID: "de", Name: "Munich DE", Link: externalTestLink, Healthy: true}
+	trial := externalProfile{ID: "trial", Name: "MUNICH Trial", Link: strings.Replace(externalTestLink, "edge.example.org", "trial.example.org", 1), Healthy: true}
+	tokyo := externalProfile{ID: "jp", Name: "東京", Link: strings.Replace(externalTestLink, "edge.example.org", "tokyo.example.org", 1), Healthy: true}
+	source := externalSource{ID: "a", All: true, Profiles: []externalProfile{munich, trial, tokyo}}
+	if got := externalProfilesForUser([]externalSource{source}, nil); len(got) != 3 {
+		t.Fatalf("empty manual selection: got %d profiles", len(got))
+	}
+	source.Allow, source.Deny = "MuNiCh,\n Tokyo ", "trial\n238e3a9d-b806"
+	got := externalProfilesForUser([]externalSource{source}, nil)
+	if len(got) != 2 || got[0].ID != "de" || got[1].ID != "jp" {
+		t.Errorf("keyword filtering failed: %+v", got)
+	}
+	source.Selected = []string{"trial", "jp"}
+	got = externalProfilesForUser([]externalSource{source}, nil)
+	if len(got) != 1 || got[0].ID != "jp" {
+		t.Errorf("explicit selection did not intersect filters: %+v", got)
+	}
+	source.Selected = []string{"missing"}
+	if got := externalProfilesForUser([]externalSource{source}, nil); len(got) != 0 {
+		t.Fatal("an absent manual selection enabled automatic publication")
+	}
+}
+
 func TestExternalSourcesAPIAndSubscription(t *testing.T) {
 	ev := newEnv(t)
 	user := models.User{ID: "c6882bbb-4102-4167-948e-ad6a8da427eb", Name: "recipient", SubToken: "test-recipient-token", Status: "active"}
@@ -112,5 +136,13 @@ func TestExternalSourcesAPIAndSubscription(t *testing.T) {
 	got := ev.do(http.MethodGet, "/sub/"+user.SubToken+"?format=singbox", "", nil)
 	if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "edge.example.org") {
 		t.Fatalf("assigned external server missing from sing-box output: %d", got.Code)
+	}
+	update := ev.do(http.MethodPut, root+"/"+view.ID, `{"name":"External","all":true,"selected":[],"deny_keywords":"test"}`, auth)
+	if update.Code != http.StatusOK {
+		t.Fatalf("update source filters: %d %s", update.Code, update.Body)
+	}
+	got = ev.do(http.MethodGet, "/sub/"+user.SubToken+"?format=base64", "", nil)
+	if got.Code != http.StatusOK || got.Body.String() != "" {
+		t.Fatalf("deny keyword did not hide the healthy profile: %d %s", got.Code, got.Body)
 	}
 }

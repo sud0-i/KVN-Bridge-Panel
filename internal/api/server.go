@@ -99,8 +99,8 @@ func (s *Server) Register(e *echo.Echo) {
 
 	api.GET("/users", s.listUsers, admin)
 	api.GET("/external-sources", s.listExternalSources, admin)
-	api.POST("/external-sources", s.saveExternalSource, admin, middleware.BodyLimit("8K"))
-	api.PUT("/external-sources/:id", s.saveExternalSource, admin, middleware.BodyLimit("8K"))
+	api.POST("/external-sources", s.saveExternalSource, admin, middleware.BodyLimit("12K"))
+	api.PUT("/external-sources/:id", s.saveExternalSource, admin, middleware.BodyLimit("12K"))
 	api.DELETE("/external-sources/:id", s.deleteExternalSource, admin)
 	api.POST("/external-sources/:id/refresh", s.manualExternalRefresh, admin, loginLimiter)
 	api.GET("/users/:id/external-sources", s.externalUserSources, admin)
