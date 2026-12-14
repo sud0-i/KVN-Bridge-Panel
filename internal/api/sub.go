@@ -24,6 +24,7 @@ const SubUpdateHours = 12
 
 // subServer — один сервер в подписке: нода, отображаемое имя и транспорт
 type subServer struct {
+	External  *url.URL
 	Node      models.Node
 	Name      string
 	XHTTPPath string // пусто — основной вариант (TCP + Vision)
@@ -228,7 +229,7 @@ func (s *Server) subServers() ([]subServer, error) {
 }
 
 // subscriptionLinks — ссылки vless:// для base64-подписки и страницы
-func (s *Server) subscriptionLinks(userID string) ([]string, error) {
+func (s *Server) subscriptionLinks(userID string, external ...externalProfile) ([]string, error) {
 	servers, err := s.subServers()
 	if err != nil {
 		return nil, err
@@ -244,6 +245,9 @@ func (s *Server) subscriptionLinks(userID string) ([]string, error) {
 			continue
 		}
 		links = append(links, vlessLink(userID, srv))
+	}
+	for _, profile := range external {
+		links = append(links, profile.Link)
 	}
 	return links, nil
 }
@@ -279,6 +283,13 @@ func (s *Server) subscription(c echo.Context) error {
 		strings.Contains(req.Header.Get("Accept"), "text/html") && format != "raw" && format != "base64" && format != "singbox"
 
 	active := user.CanConnect(s.now())
+	var external []externalProfile
+	if active {
+		// If external storage is temporarily unavailable, continue serving local profiles.
+		if sources, err := s.externalSources(); err == nil {
+			external = externalProfilesForUser(sources, userExternalIDs(user.ExternalSources))
+		}
+	}
 	if !isBrowser {
 		if !active {
 			return c.String(http.StatusForbidden, tr["inactive"])
@@ -289,13 +300,14 @@ func (s *Server) subscription(c echo.Context) error {
 			if err != nil {
 				return c.String(http.StatusInternalServerError, tr["error"])
 			}
+			servers = addExternalSingbox(servers, external, page.Title)
 			cfg, err := singboxConfig(user.ID, page.Title, servers, supportsXHTTP(ua))
 			if err != nil {
 				return c.String(http.StatusInternalServerError, tr["error"])
 			}
 			return c.JSONBlob(http.StatusOK, cfg)
 		}
-		links, err := s.subscriptionLinks(user.ID)
+		links, err := s.subscriptionLinks(user.ID, external...)
 		if err != nil {
 			return c.String(http.StatusInternalServerError, tr["error"])
 		}
@@ -305,7 +317,7 @@ func (s *Server) subscription(c echo.Context) error {
 	var links []string
 	if active {
 		var err error
-		if links, err = s.subscriptionLinks(user.ID); err != nil {
+		if links, err = s.subscriptionLinks(user.ID, external...); err != nil {
 			return c.HTML(http.StatusInternalServerError, "<h1>"+tr["error"]+"</h1>")
 		}
 	}

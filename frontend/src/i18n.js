@@ -20,6 +20,17 @@ export const messages = {
       panelHint: 'Страница на главном адресе панели и шаблон для новых нод. Если загружен свой HTML-файл, он имеет приоритет.',
       nodeHint: 'Страница для прямого домена и CDN этой ноды. Если загружен свой HTML-файл, он имеет приоритет.'
     },
+    external: {
+      title: 'Внешние подписки', manage: 'Управлять источниками', add: 'Добавить источник',
+      name: 'Название источника', url: 'HTTPS-ссылка подписки', request: 'Параметры запроса',
+      user_agent: 'User-Agent', hwid: 'HWID', os: 'ОС', os_version: 'Версия ОС', model: 'Модель устройства',
+      removeHWID: 'Удалить сохранённый HWID', all: 'Доступен всем', fetched: 'Последняя загрузка',
+      fetchError: 'Не удалось обновить источник ({reason})', select: 'Серверы для раздачи',
+      working: 'Работает', waiting: 'Ещё не подтверждён или недоступен', saveRefresh: 'Сохранить и загрузить',
+      remove: 'Удалить источник', confirmRemove: 'Удалить источник из подписок KVN?',
+      empty: 'Источники можно добавить в настройках панели.',
+      savePersonal: 'Сохранить личные назначения', personalSaved: 'Личные назначения сохранены',
+    },
     diag: {
       title: 'Диагностика', hint: 'Замер с сервера панели. TCP показывает доступность порта',
       tcp: 'TCP 443', direct: 'HTTPS напрямую', cdn: 'HTTPS через CDN', cdn_tcp: 'TCP 8443 через CDN',
@@ -386,6 +397,17 @@ export const messages = {
       publish: 'Publish', published: 'Page published', rollback: 'Restore previous version',
       panelHint: 'The panel home page and the default for new nodes. A manually installed HTML file takes priority.',
       nodeHint: 'The page for this node’s direct domain and CDN. A manually installed HTML file takes priority.'
+    },
+    external: {
+      title: 'External subscriptions', manage: 'Manage sources', add: 'Add source',
+      name: 'Source name', url: 'HTTPS subscription URL', request: 'Request settings',
+      user_agent: 'User-Agent', hwid: 'HWID', os: 'OS', os_version: 'OS version', model: 'Device model',
+      removeHWID: 'Remove saved HWID', all: 'Available to everyone', fetched: 'Last successful fetch',
+      fetchError: 'Could not refresh the source ({reason})', select: 'Servers to share',
+      working: 'Working', waiting: 'Unchecked or unavailable', saveRefresh: 'Save and fetch',
+      remove: 'Remove source', confirmRemove: 'Remove this source from KVN subscriptions?',
+      empty: 'Add sources in the panel settings.',
+      savePersonal: 'Save personal assignments', personalSaved: 'Personal assignments saved',
     },
     diag: {
       title: 'Diagnostics', hint: 'Measured from the panel server. TCP checks port reachability',

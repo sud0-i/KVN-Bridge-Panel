@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -35,6 +37,26 @@ func supportsXHTTP(ua string) bool {
 	return strings.Contains(strings.ToLower(ua), "karing")
 }
 
+func addExternalSingbox(servers []subServer, profiles []externalProfile, title string) []subServer {
+	used := map[string]bool{"auto": true, "direct": true, title: true}
+	for _, srv := range servers {
+		used[srv.Name] = true
+	}
+	for _, p := range profiles {
+		u, err := externalVLESS(p.Link)
+		if err != nil {
+			continue
+		}
+		name := p.Name
+		for i := 2; used[name]; i++ {
+			name = fmt.Sprintf("%s %d", p.Name, i)
+		}
+		used[name] = true
+		servers = append(servers, subServer{Name: name, External: u})
+	}
+	return servers
+}
+
 // singboxConfig — минимальный конфиг sing-box: только outbound'ы и маршрут.
 // DNS и входы клиент настраивает сам — так конфиг не зависит от версии sing-box.
 func singboxConfig(userID, title string, servers []subServer, withXHTTP bool) ([]byte, error) {
@@ -42,6 +64,13 @@ func singboxConfig(userID, title string, servers []subServer, withXHTTP bool) ([
 	var proxies []obj
 	var tags []string
 	for _, srv := range servers {
+		if srv.External != nil {
+			if withXHTTP || srv.External.Query().Get("type") != "xhttp" {
+				proxies = append(proxies, externalOutbound(srv.External, netip.Addr{}, false, srv.Name))
+				tags = append(tags, srv.Name)
+			}
+			continue
+		}
 		// XHTTP и mieru есть только в форке sing-box у Karing
 		if (srv.XHTTPPath != "" || srv.MieruPorts != "") && !withXHTTP {
 			continue

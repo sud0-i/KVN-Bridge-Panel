@@ -3,6 +3,7 @@ import Icon from '../ui/Icon.vue'
 import Toggle from '../ui/Toggle.vue'
 import Seg from '../ui/Seg.vue'
 import PublicSite from '../ui/PublicSite.vue'
+import ExternalSources from '../ui/ExternalSources.vue'
 import { t, lang, setLang } from '../i18n'
 import { ref } from 'vue'
 import QRCode from 'qrcode'
@@ -27,6 +28,7 @@ const puPoll = () => {
 }
 const backupFile = ref(null)
 const publicSiteOpen = ref(false)
+const externalOpen = ref(false)
 const restoring = ref(false)
 const restoreResult = ref('')
 const restoreError = ref('')
@@ -111,6 +113,11 @@ const langs = [{ value: 'ru', label: 'Русский' }, { value: 'en', label: '
       <button type="button" class="btn btn-secondary" @click="publicSiteOpen = true">{{ t('site.edit') }}</button>
     </section>
     <PublicSite v-if="publicSiteOpen" @close="publicSiteOpen = false" />
+    <section class="card flex-row flex-wrap items-center justify-between">
+      <h2 class="label">{{ t('external.title') }}</h2>
+      <button type="button" class="btn btn-secondary" @click="externalOpen = true">{{ t('external.manage') }}</button>
+    </section>
+    <ExternalSources v-if="externalOpen" @close="externalOpen = false" />
     <!-- Двухфакторный вход -->
     <section v-if="twofa" class="card">
       <div class="flex items-start gap-3">

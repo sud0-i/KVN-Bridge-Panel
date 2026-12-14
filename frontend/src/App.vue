@@ -1,4 +1,5 @@
 <script setup>
+import UserExternalSources from './ui/UserExternalSources.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { t, lang, setLang } from './i18n'
 import Icon from './ui/Icon.vue'
@@ -301,6 +302,7 @@ const doDeploy = async () => {
       </div>
       <div v-if="userModal.editing" class="border-t border-line pt-4 flex flex-col gap-2.5">
         <p class="text-xs text-dim">{{ t('trafficUsed') }}: {{ fmtGB(used(userModal.editing)) }} {{ t('gb') }}</p>
+        <UserExternalSources :key="userModal.editing.ID" :user-id="userModal.editing.ID" />
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn h-9" @click="userAction('reset-traffic', null, 'confirmResetTraffic')">{{ t('resetTraffic') }}</button>
           <button type="button" class="btn h-9" @click="userAction('rotate', { what: 'link' }, 'confirmNewLink')">{{ t('newLink') }}</button>

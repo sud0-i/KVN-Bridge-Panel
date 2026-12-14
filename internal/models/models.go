@@ -14,15 +14,16 @@ type User struct {
 	Name string `gorm:"uniqueIndex;not null"`
 	// SubToken — адрес подписки /sub/<SubToken>. Отдельно от ID (он же ключ VLESS),
 	// чтобы переносить старые ссылки из других панелей и менять ссылку, не меняя ключ.
-	SubToken     string `gorm:"uniqueIndex"`
-	TrafficUp    int64  `gorm:"default:0"`
-	TrafficDown  int64  `gorm:"default:0"`
-	TrafficQuota int64  `gorm:"default:0"` // байты, 0 = без лимита
-	IPLimit      int    `gorm:"default:5"`
-	ExpiresAt    *time.Time
-	Status       string `gorm:"default:'active'"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	SubToken        string `gorm:"uniqueIndex"`
+	TrafficUp       int64  `gorm:"default:0"`
+	TrafficDown     int64  `gorm:"default:0"`
+	TrafficQuota    int64  `gorm:"default:0"` // байты, 0 = без лимита
+	IPLimit         int    `gorm:"default:5"`
+	ExpiresAt       *time.Time
+	Status          string `gorm:"default:'active'"`
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ExternalSources string `json:"-"`
 }
 
 // NewSubToken — случайный токен подписки (32 hex-символа)

@@ -49,6 +49,8 @@ type Server struct {
 	provisionWARP      func(context.Context, string, string, runner.SSHRoute) error
 	provisionAWG       func(context.Context, string, string, runner.SSHRoute) error
 	restoreMu          sync.Mutex
+	externalMu         sync.Mutex
+	externalJobs       sync.Map
 	awgIssueMu         sync.Mutex
 	awgJobs            sync.Map
 	warpJobs           sync.Map
@@ -96,6 +98,13 @@ func (s *Server) Register(e *echo.Echo) {
 	api.GET("/ping", s.ping, admin)
 
 	api.GET("/users", s.listUsers, admin)
+	api.GET("/external-sources", s.listExternalSources, admin)
+	api.POST("/external-sources", s.saveExternalSource, admin, middleware.BodyLimit("8K"))
+	api.PUT("/external-sources/:id", s.saveExternalSource, admin, middleware.BodyLimit("8K"))
+	api.DELETE("/external-sources/:id", s.deleteExternalSource, admin)
+	api.POST("/external-sources/:id/refresh", s.manualExternalRefresh, admin, loginLimiter)
+	api.GET("/users/:id/external-sources", s.externalUserSources, admin)
+	api.PUT("/users/:id/external-sources", s.externalUserSources, admin, middleware.BodyLimit("2K"))
 	api.GET("/users/:id/awg", s.listAWGDevices, admin)
 	api.POST("/users/:id/awg", s.issueAWGDevice, admin, middleware.BodyLimit("4K"))
 	api.DELETE("/users/:id/awg/:device", s.revokeAWGDevice, admin)

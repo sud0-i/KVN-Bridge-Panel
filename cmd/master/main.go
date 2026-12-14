@@ -103,6 +103,7 @@ func main() {
 	srv.Register(e)
 	// Уведомления в Telegram (если включены в панели)
 	go srv.RunNotifier(context.Background())
+	go srv.RunExternalSources(context.Background())
 
 	log.Println("🚀 Мастер-сервер запускается на порту 8080...")
 	e.Logger.Fatal(e.Start(":8080"))

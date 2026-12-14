@@ -228,6 +228,14 @@ Old links of the form `https://<old-domain>/sub/<token>` keep working:
 VLESS profile using the selected user's access. It reports the public egress IP and request time.
 The panel Docker image includes the diagnostic Xray client.
 
+Under **Settings → External subscriptions**, add an HTTPS source containing plain-text or
+Base64 VLESS links (TCP or XHTTP over TLS or REALITY), then select the servers to share.
+Assign the source from a user's card or enable **Available to everyone** on the source
+(off by default). The panel refreshes the list roughly every 30 minutes and checks selected
+servers roughly every five minutes. It keeps the last successful list when fetching fails.
+Checks run from the panel network. The upstream provider accounts for direct external traffic
+and controls the validity of any issued upstream credentials.
+
 - **Servers.** Each node card shows CPU, memory, disk, network, connection count and uptime, plus
   day and week charts. Two metrics tell whose problem it is when everything slows down: **steal**
   (neighbours take the CPU — the hoster overloaded the machine) and **TCP retransmits** (loss in the
