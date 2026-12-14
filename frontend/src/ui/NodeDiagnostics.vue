@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import Sheet from './Sheet.vue'
 import { t } from '../i18n'
-import { apiCall, fmtDateTime, nodeName, readError } from '../store'
+import { apiCall, fmtDateTime, nodeName, readError, users } from '../store'
 
 const props = defineProps({ node: { type: Object, required: true } })
 defineEmits(['close'])
@@ -15,6 +15,10 @@ const egress = ref(null)
 const egressBusy = ref(false)
 const egressError = ref('')
 const requests = new AbortController()
+const profile = ref('')
+const probeUser = ref('')
+const probeResult = ref(null)
+const probeBusy = ref(false)
 
 async function refresh() {
   busy.value = true
@@ -24,6 +28,8 @@ async function refresh() {
     const response = await apiCall('api/nodes/' + encodeURIComponent(props.node.IP) + '/diagnostics', { signal: requests.signal })
     if (!response.ok) throw new Error(await readError(response))
     report.value = await response.json()
+    const profiles = report.value.probe_profiles || []
+    if (!profiles.includes(profile.value)) profile.value = profiles[0] || ''
   } catch (e) {
     if (!requests.signal.aborted) error.value = e.message
   } finally {
@@ -66,6 +72,25 @@ async function checkEgress() {
   }
 }
 
+async function checkProfile() {
+  probeBusy.value = true
+  probeResult.value = null
+  try {
+    const response = await apiCall('api/nodes/' + encodeURIComponent(props.node.IP) + '/diagnostics/profile', {
+      method: 'POST', signal: requests.signal,
+      body: JSON.stringify({ user_id: probeUser.value, profile: profile.value }),
+    })
+    if (!response.ok) throw new Error(await readError(response))
+    const result = await response.json()
+    probeResult.value = result?.error ? { error: checkResult({ result: result.error }) } : result
+    if (!probeResult.value?.ip && !probeResult.value?.error) probeResult.value = { error: t('invalidResponse') }
+  } catch (e) {
+    if (!requests.signal.aborted) probeResult.value = { error: e.message }
+  } finally {
+    probeBusy.value = false
+  }
+}
+
 async function copyReport() {
   const r = report.value
   const lines = [
@@ -99,6 +124,28 @@ onBeforeUnmount(() => requests.abort())
           <dd :class="[c.ok ? 'text-ok' : 'text-err', 'break-all']">{{ c.result }}</dd>
         </div>
       </dl>
+      <form v-if="report.probe_profiles?.length" class="grid gap-2" @submit.prevent="checkProfile">
+        <h3 class="label">{{ t('diag.profileTitle') }}</h3>
+        <p class="hint">{{ t('diag.profileHint') }}</p>
+        <label class="grid gap-1">
+          <span class="hint">{{ t('diag.profile') }}</span>
+          <select v-model="profile" class="input" :disabled="probeBusy" @change="probeResult = null">
+            <option v-for="name in report.probe_profiles" :key="name" :value="name">{{ t('diag.profile_' + name) }}</option>
+          </select>
+        </label>
+        <label class="grid gap-1">
+          <span class="hint">{{ t('diag.probeUser') }}</span>
+          <select v-model="probeUser" class="input" :disabled="probeBusy" @change="probeResult = null">
+            <option disabled value="">{{ t('diag.probeSelectUser') }}</option>
+            <option v-for="user in users.filter(u => u.Status === 'active')" :key="user.ID" :value="user.ID">{{ user.Name }}</option>
+          </select>
+        </label>
+        <button type="submit" class="btn btn-secondary justify-self-start" :disabled="probeBusy || !probeUser || !profile">
+          {{ t(probeBusy ? 'loading' : 'diag.profileCheck') }}
+        </button>
+        <p v-if="probeResult?.error" role="alert" class="text-sm text-err">{{ probeResult.error }}</p>
+        <p v-else-if="probeResult?.ip" role="status" class="text-sm text-ok">{{ t('diag.profileSuccess', { ip: probeResult.ip, ms: probeResult.elapsed_ms }) }}</p>
+      </form>
       <h3 class="label">{{ t('diag.egressTitle') }}</h3>
       <p class="hint">{{ t('diag.egressHint') }}</p>
       <button type="button" class="btn btn-secondary self-start" :disabled="egressBusy" @click="checkEgress">

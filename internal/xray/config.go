@@ -332,6 +332,15 @@ func warpSOCKS() obj {
 }
 
 func exitOutbound(tag string, e protocol.Exit, fingerprint string) obj {
+	return vlessOutbound(tag, e, fingerprint, true)
+}
+
+// ClientOutbound uses the same VLESS transport settings as a client subscription.
+func ClientOutbound(e protocol.Exit, fingerprint string) map[string]any {
+	return vlessOutbound("profile", e, fingerprint, false)
+}
+
+func vlessOutbound(tag string, e protocol.Exit, fingerprint string, multiplex bool) obj {
 	if fingerprint == "" {
 		fingerprint = DefaultFingerprint
 	}
@@ -354,6 +363,10 @@ func exitOutbound(tag string, e protocol.Exit, fingerprint string) obj {
 		// Через CDN: обычный TLS до CDN (сертификат настоящий — проверяем), дальше CDN
 		// сам ходит на CDNPort экзита. packet-up — режим, который проходит через любой CDN.
 		delete(user, "flow")
+		xhttp := obj{"host": e.CDN, "path": e.XHTTPPath, "mode": "packet-up"}
+		if multiplex {
+			xhttp["xmux"] = obj{"maxConcurrency": "16-32"}
+		}
 		return obj{
 			"tag":      tag,
 			"protocol": "vless",
@@ -366,12 +379,7 @@ func exitOutbound(tag string, e protocol.Exit, fingerprint string) obj {
 					"fingerprint": fingerprint,
 					"alpn":        []string{"h2", "http/1.1"},
 				},
-				"xhttpSettings": obj{
-					"host": e.CDN,
-					"path": e.XHTTPPath,
-					"mode": "packet-up",
-					"xmux": obj{"maxConcurrency": "16-32"},
-				},
+				"xhttpSettings": xhttp,
 			},
 		}
 	}
@@ -383,11 +391,13 @@ func exitOutbound(tag string, e protocol.Exit, fingerprint string) obj {
 		stream["xhttpSettings"] = obj{
 			"path": e.XHTTPPath,
 			"mode": "auto",
+		}
+		if multiplex {
 			// Через мост идут сотни потоков разных пользователей: по умолчанию xmux держит
 			// один поток на соединение, и выигрыша нет. 16–32 потока на соединение — и
 			// рукопожатие Reality с экзитом (десятки-сотни мс) не повторяется на каждый сайт.
 			// Проверено вживую: 30 запросов подряд — 2 соединения вместо 30.
-			"xmux": obj{"maxConcurrency": "16-32"},
+			stream["xhttpSettings"].(obj)["xmux"] = obj{"maxConcurrency": "16-32"}
 		}
 	}
 	return obj{

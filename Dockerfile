@@ -8,6 +8,12 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+FROM alpine:latest AS profile-probe
+RUN apk add --no-cache ca-certificates curl unzip \
+    && curl --fail --silent --show-error --location --retry 3 https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip -o /tmp/xray.zip \
+    && echo '23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae  /tmp/xray.zip' | sha256sum -c - \
+    && unzip -q /tmp/xray.zip xray LICENSE -d /out
+
 FROM golang:alpine AS awg-builder
 RUN apk add --no-cache git make gcc musl-dev linux-headers
 WORKDIR /src
@@ -58,6 +64,8 @@ WORKDIR /app
 RUN apk --no-cache add ca-certificates tzdata ansible openssh-client sshpass
 
 COPY --from=backend-builder /app/kvn-master .
+COPY --from=profile-probe /out/xray /usr/local/bin/kvn-probe-xray
+COPY --from=profile-probe /out/LICENSE ./licenses/xray/LICENSE
 COPY --from=backend-builder /app/build/agent_linux_amd64 ./build/agent_linux_amd64
 COPY --from=awg-builder /out/bin/ ./build/awg_linux_amd64/
 COPY --from=awg-builder /out/source/ ./licenses/awg/

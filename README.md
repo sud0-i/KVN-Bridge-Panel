@@ -224,6 +224,10 @@ Old links of the form `https://<old-domain>/sub/<token>` keep working:
 
 **Diagnostics** on a node card shows deployment and service errors and checks TCP and HTTPS reachability from the panel server. Reading the system journal requires the panel SSH key on the node. The report can be copied.
 
+**Xray connection test** sends an HTTPS request to ipify from the panel server through the selected
+VLESS profile using the selected user's access. It reports the public egress IP and request time.
+The panel Docker image includes the diagnostic Xray client.
+
 - **Servers.** Each node card shows CPU, memory, disk, network, connection count and uptime, plus
   day and week charts. Two metrics tell whose problem it is when everything slows down: **steal**
   (neighbours take the CPU — the hoster overloaded the machine) and **TCP retransmits** (loss in the

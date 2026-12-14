@@ -221,7 +221,8 @@ func (s *Server) nodeDiagnostics(c echo.Context) error {
 	c.Response().Header().Set(echo.HeaderCacheControl, "no-store")
 	return c.JSON(http.StatusOK, map[string]any{
 		"at": s.now(), "checks": result, "events": events, "journal_error": issue,
-		"config_error": diagnosticText(node.ConfigError), "update_error": diagnosticText(node.UpdateError),
+		"probe_profiles": probeProfiles(node, s.loadRouting()),
+		"config_error":   diagnosticText(node.ConfigError), "update_error": diagnosticText(node.UpdateError),
 		"warp_error": diagnosticText(node.WarpError), "sni_error": diagnosticText(node.SNIError),
 	})
 }
