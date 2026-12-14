@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"runtime"
 	"testing"
 	"time"
 )
@@ -20,8 +19,8 @@ func TestProfileProbeMissingClient(t *testing.T) {
 
 func TestProfileProbeThroughXray(t *testing.T) {
 	binary := os.Getenv("XRAY_BIN")
-	if runtime.GOOS != "linux" || binary == "" {
-		t.Skip("requires the Linux XRAY_BIN integration fixture")
+	if binary == "" {
+		t.Skip("requires the XRAY_BIN integration fixture")
 	}
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("198.51.100.10"))

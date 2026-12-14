@@ -3,14 +3,14 @@ package xray
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"time"
 
 	"golang.org/x/net/proxy"
@@ -19,17 +19,26 @@ import (
 var ErrProbeClient = errors.New("could not start diagnostic Xray client")
 
 // ProbeProfile runs one isolated Xray client. The profile goes over stdin, and
-// the temporary SOCKS listener is only accessible inside a private directory.
+// the temporary loopback SOCKS listener requires a one-time password.
 func ProbeProfile(ctx context.Context, binary string, outbound map[string]any, endpoint string) ([]byte, error) {
-	dir, err := os.MkdirTemp("", "kvn-probe-")
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, ErrProbeClient
 	}
-	defer os.RemoveAll(dir)
-	socket := filepath.Join(dir, "client.sock")
+	address := listener.Addr().String()
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	var secret [16]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return nil, ErrProbeClient
+	}
+	auth := &proxy.Auth{User: "kvn-probe", Password: hex.EncodeToString(secret[:])}
 	config, err := json.Marshal(obj{
-		"log":       obj{"loglevel": "none"},
-		"inbounds":  []obj{{"listen": socket, "protocol": "socks", "settings": obj{"auth": "noauth"}}},
+		"log": obj{"loglevel": "none"},
+		"inbounds": []obj{{
+			"listen": "127.0.0.1", "port": port, "protocol": "socks",
+			"settings": obj{"auth": "password", "accounts": []obj{{"user": auth.User, "pass": auth.Password}}},
+		}},
 		"outbounds": []obj{outbound},
 	})
 	if err != nil {
@@ -53,8 +62,11 @@ func ProbeProfile(ctx context.Context, binary string, outbound map[string]any, e
 	}()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
+	local := &net.Dialer{Timeout: 250 * time.Millisecond}
 	for {
-		if info, err := os.Stat(socket); err == nil && info.Mode()&os.ModeSocket != 0 {
+		conn, err := local.DialContext(ctx, "tcp4", address)
+		if err == nil {
+			_ = conn.Close()
 			break
 		}
 		select {
@@ -65,7 +77,7 @@ func ProbeProfile(ctx context.Context, binary string, outbound map[string]any, e
 		case <-ticker.C:
 		}
 	}
-	dialer, err := proxy.SOCKS5("unix", socket, nil, &net.Dialer{})
+	dialer, err := proxy.SOCKS5("tcp4", address, auth, local)
 	if err != nil {
 		return nil, ErrProbeClient
 	}
