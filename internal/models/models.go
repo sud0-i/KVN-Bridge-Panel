@@ -97,10 +97,12 @@ type Node struct {
 	AWGSeen        time.Time
 	AWGPort        uint16
 	// Что агент сообщает о себе: версии, свежесть геобаз, ошибка последнего обновления
-	AgentVersion string
-	XrayVersion  string
-	GeoUpdated   string
-	UpdateError  string
+	AgentVersion         string
+	XrayVersion          string
+	XrayTarget           string
+	EffectiveXrayVersion string `gorm:"-"`
+	GeoUpdated           string
+	UpdateError          string
 	// Mieru: версия работающего mita (пусто — не запущен) и почему не запустился
 	MieruVersion string
 	MieruError   string

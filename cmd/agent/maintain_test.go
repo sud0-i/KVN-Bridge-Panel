@@ -210,6 +210,52 @@ func TestUpdateXrayRejectedByConfig(t *testing.T) {
 	}
 }
 
+func TestUpdateXrayRestoresBinaryIfServiceDoesNotStayActive(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("нужен sh")
+	}
+	calls := fakeSystemctl(t)
+	bin := filepath.Join(t.TempDir(), "xray")
+	if err := os.WriteFile(bin, fakeXray("26.3.27"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KVN_TEST_XRAY_BIN", bin)
+	t.Setenv("KVN_TEST_SYSTEMCTL_CALLS", calls)
+	script := `#!/bin/sh
+echo "$@" >> "$KVN_TEST_SYSTEMCTL_CALLS"
+if [ "$1" = is-active ]; then
+    "$KVN_TEST_XRAY_BIN" version | grep -q 'Xray 26.3.27 '
+fi
+`
+	if err := os.WriteFile(filepath.Join(filepath.Dir(calls), "systemctl"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	archive := xrayZip(t, "26.9.1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".dgst") {
+			fmt.Fprintln(w, "SHA2-256=", sha(archive))
+			return
+		}
+		_, _ = w.Write(archive)
+	}))
+	defer server.Close()
+	defer func(u string) { xrayReleaseURL = u }(xrayReleaseURL)
+	xrayReleaseURL = server.URL
+
+	a := &agent{xrayBin: bin, configPath: "test.json", maint: testMaintainer(t)}
+	a.updateXray("26.9.1")
+	if got := installedXray(bin); got != "26.3.27" {
+		t.Fatalf("version after rollback: %s", got)
+	}
+	if err := a.maint.lastErr(); !strings.Contains(err, "предыдущая версия восстановлена") {
+		t.Fatalf("rollback status: %s", err)
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil || strings.Count(string(log), "restart xray") != 2 {
+		t.Fatalf("restart calls: %s, %v", log, err)
+	}
+}
+
 func TestGeoDue(t *testing.T) {
 	m := testMaintainer(t)
 	night := time.Date(2026, 9, 30, 4, 0, 0, 0, time.Local)

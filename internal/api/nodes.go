@@ -41,8 +41,10 @@ func (s *Server) listNodes(c echo.Context) error {
 		return jsonError(c, http.StatusInternalServerError, "Ошибка БД")
 	}
 	// В панели показываем реальное состояние: давно не выходившая на связь нода — офлайн
+	clusterVersion := s.loadRouting().XrayVersion
 	for i := range nodes {
 		nodes[i].IsOnline = s.isAlive(nodes[i])
+		nodes[i].EffectiveXrayVersion = effectiveXrayVersion(nodes[i], clusterVersion)
 		if nodes[i].CDNDomain != "" && !cdnPortAvailable(nodes[i]) && nodes[i].ConfigError == "" {
 			nodes[i].ConfigError = localCDNConflict
 		}

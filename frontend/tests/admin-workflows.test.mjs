@@ -43,6 +43,21 @@ test('list refresh keeps users and nodes on upstream failure and recovers', asyn
   assert.equal(store.nodesError.value, '')
 })
 
+test('setting an Xray target updates only the selected node', async (ctx) => {
+  const calls = []
+  stubFetch(ctx, async (path, options) => {
+    calls.push({ path, method: options.method, body: options.body })
+    if (path === 'api/nodes') return json([{ IP: '192.0.2.1', EffectiveXrayVersion: '26.9.9' }])
+    return json({ version: '26.9.9' })
+  })
+  await store.saveNodeXrayTarget({ IP: '192.0.2.1' }, '26.9.9')
+  assert.deepEqual(calls, [
+    { path: 'api/nodes/192.0.2.1/xray-target', method: 'PUT', body: '{"version":"26.9.9"}' },
+    { path: 'api/nodes', method: undefined, body: undefined },
+  ])
+  assert.equal(store.nodes.value[0].EffectiveXrayVersion, '26.9.9')
+})
+
 test('user edit preserves exact quota and expiry unless those fields change', async (ctx) => {
   const patched = []
   stubFetch(ctx, async (path, options) => {

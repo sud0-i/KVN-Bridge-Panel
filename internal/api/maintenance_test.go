@@ -104,6 +104,42 @@ func TestSyncStoresVersions(t *testing.T) {
 	}
 }
 
+func TestPerNodeXrayTargetOverridesOnlySelectedNode(t *testing.T) {
+	ev := newEnv(t)
+	first := ev.addNode("192.0.2.1", protocol.RoleBridge)
+	second := ev.addNode("192.0.2.2", protocol.RoleExit)
+	const path = "/api/nodes/192.0.2.1/xray-target"
+	if got := ev.putSettings(`{"region":"ru","region_route":"bridge","xray_version":"26.3.27"}`); got.Code != http.StatusOK {
+		t.Fatalf("global version: %d %s", got.Code, got.Body)
+	}
+	if got := ev.do(http.MethodPut, path, `{"version":"26.9.9"}`, nil); got.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated change: %d", got.Code)
+	}
+	auth := ev.adminToken()
+	if got := ev.do(http.MethodPut, path, `{"version":"latest"}`, auth); got.Code != http.StatusBadRequest {
+		t.Fatalf("invalid version: %d", got.Code)
+	}
+	if got := ev.do(http.MethodPut, path, `{"version":"v26.9.9"}`, auth); got.Code != http.StatusOK {
+		t.Fatalf("selected node version: %d %s", got.Code, got.Body)
+	}
+	if target := ev.syncAs(first).Maintenance.XrayVersion; target != "26.9.9" {
+		t.Fatalf("first target: %q", target)
+	}
+	if target := ev.syncAs(second).Maintenance.XrayVersion; target != "26.3.27" {
+		t.Fatalf("other node changed: %q", target)
+	}
+	list := ev.do(http.MethodGet, "/api/nodes", "", auth)
+	if !strings.Contains(list.Body.String(), `"EffectiveXrayVersion":"26.9.9"`) {
+		t.Fatal("the admin list does not include the effective version")
+	}
+	if got := ev.do(http.MethodPut, path, `{"version":""}`, auth); got.Code != http.StatusOK {
+		t.Fatalf("unpin: %d %s", got.Code, got.Body)
+	}
+	if target := ev.syncAs(first).Maintenance.XrayVersion; target != "26.3.27" {
+		t.Fatalf("cluster version was not restored: %q", target)
+	}
+}
+
 func TestLatestXray(t *testing.T) {
 	calls := 0
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

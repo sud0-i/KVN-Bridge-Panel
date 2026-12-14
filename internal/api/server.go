@@ -145,6 +145,7 @@ func (s *Server) Register(e *echo.Echo) {
 	api.GET("/terminal/log", s.terminalLog, admin)
 	api.GET("/metrics", s.getMetrics, admin)
 	api.POST("/nodes/:ip/action", s.nodeAction, admin)
+	api.PUT("/nodes/:ip/xray-target", s.setNodeXrayTarget, admin, middleware.BodyLimit("1K"))
 	api.PUT("/panel-channel", s.savePanelChannel, admin)
 	api.GET("/2fa", s.getTOTP, admin)
 	api.POST("/2fa/setup", s.setupTOTP, admin)

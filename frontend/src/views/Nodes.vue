@@ -245,7 +245,7 @@ const pendingAgents = () => nodes.value.filter(agentPending).length
           </div>
           <div class="flex justify-between gap-4 py-2 border-t border-line">
             <dt class="text-mute">Xray</dt>
-            <dd class="text-right font-mono">{{ n.XrayVersion || '—' }}<span v-if="xrayPending(n)" class="text-warn" :title="t('xrayPending')"> → {{ routing.xray_version }}</span></dd>
+            <dd class="text-right font-mono">{{ n.XrayVersion || '—' }}<span v-if="xrayPending(n)" class="text-warn" :title="t('xrayPending')"> → {{ n.EffectiveXrayVersion }}</span></dd>
           </div>
           <div class="flex justify-between gap-4 py-2 border-t border-line">
             <dt class="text-mute">{{ t('nd.agent') }}</dt>

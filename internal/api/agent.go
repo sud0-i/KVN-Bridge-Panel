@@ -111,7 +111,7 @@ func (s *Server) sync(c echo.Context) error {
 	if routing.CDN && node.CDNDomain != "" && cdnPortAvailable(*node) {
 		resp.CDN = &protocol.CDN{Domain: node.CDNDomain, Path: node.XHTTPPath}
 	}
-	resp.Maintenance = s.maintenance(routing)
+	resp.Maintenance = s.maintenance(routing, *node)
 	resp.NodeIP = node.IP
 	if node.IsLocalBridge() {
 		resp.PanelChannel = s.panelChannel()

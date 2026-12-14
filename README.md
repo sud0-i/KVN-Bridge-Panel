@@ -272,6 +272,11 @@ node knows where the bridge traffic came from. Servers, the database and logs ar
 
 ## Updates
 
+Open **Settings → Update center** to see agent and Xray versions by node. **Set Xray version**
+pins a target for one node. **Use cluster version** removes that pin. The agent validates the
+configuration before installing the new binary and rolls back if the service fails to start.
+Use node diagnostics to test a connection after the update.
+
 The panel: the "Update panel" button in Settings → Updates. The update is run by the bridge agent on
 the same server, so it finishes even if the page disconnects; if the new version fails to start, the
 previous one comes back. If the bridge is not on the panel server, update over SSH:

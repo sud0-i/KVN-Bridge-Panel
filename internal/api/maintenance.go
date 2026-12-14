@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v4"
+	"github.com/sud0-i/KVN-Bridge-Panel/internal/models"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/protocol"
 )
 
@@ -62,12 +63,41 @@ func normalizeXrayVersion(v string) (string, bool) {
 }
 
 // maintenance — что нода должна поддерживать в актуальном состоянии
-func (s *Server) maintenance(r Routing) *protocol.Maintenance {
+func (s *Server) maintenance(r Routing, node models.Node) *protocol.Maintenance {
 	return &protocol.Maintenance{
 		AgentSHA256: s.agentBin.hash(),
-		XrayVersion: r.XrayVersion,
+		XrayVersion: effectiveXrayVersion(node, r.XrayVersion),
 		GeoUpdate:   r.GeoUpdate,
 	}
+}
+
+func effectiveXrayVersion(node models.Node, cluster string) string {
+	if node.XrayTarget != "" {
+		return node.XrayTarget
+	}
+	return cluster
+}
+
+func (s *Server) setNodeXrayTarget(c echo.Context) error {
+	var req struct {
+		Version *string `json:"version"`
+	}
+	if err := c.Bind(&req); err != nil || req.Version == nil {
+		return jsonError(c, http.StatusBadRequest, "Укажите версию Xray")
+	}
+	version, ok := normalizeXrayVersion(*req.Version)
+	if !ok {
+		return jsonError(c, http.StatusBadRequest, "Версия Xray должна быть в формате 26.3.27")
+	}
+	update := s.db.Model(&models.Node{}).Where("ip = ?", c.Param("ip")).Update("xray_target", version)
+	if update.Error != nil {
+		return jsonError(c, http.StatusInternalServerError, "Не удалось сохранить версию Xray для ноды")
+	}
+	if update.RowsAffected == 0 {
+		return jsonError(c, http.StatusNotFound, "Нода не найдена")
+	}
+	c.Response().Header().Set(echo.HeaderCacheControl, "no-store")
+	return c.JSON(http.StatusOK, map[string]string{"version": version})
 }
 
 // Последняя версия Xray на GitHub. Кэшируем на час: панель спрашивает при каждом открытии.

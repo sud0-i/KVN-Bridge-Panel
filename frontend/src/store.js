@@ -487,7 +487,13 @@ export const fetchLatestXray = async () => {
 }
 
 export const agentPending = (n) => !!(agentSHA.value && n.AgentVersion && n.AgentVersion !== agentSHA.value)
-export const xrayPending = (n) => !!(routing.value?.xray_version && n.XrayVersion && routing.value.xray_version !== n.XrayVersion)
+export const xrayPending = (n) => !!(n.EffectiveXrayVersion && n.XrayVersion && n.EffectiveXrayVersion !== n.XrayVersion)
+export const saveNodeXrayTarget = async (node, version) => {
+  await requireOK(await apiCall(`api/nodes/${encodeURIComponent(node.IP)}/xray-target`, {
+    method: 'PUT', body: JSON.stringify({ version }),
+  }))
+  await fetchNodes()
+}
 
 // Серверы в подписке при сохранённых настройках
 export const preview = ref([])

@@ -228,6 +228,9 @@ func (a *agent) updateXray(want string) {
 		return
 	}
 	if installedXray(bin) == want {
+		if m.errs["xray"] != "" && exec.Command("systemctl", "is-active", "--quiet", "xray").Run() != nil {
+			return
+		}
 		m.ok("xray")
 		return
 	}
@@ -262,22 +265,58 @@ func (a *agent) installXray(bin, want string) error {
 	if err != nil {
 		return err
 	}
-	tmp := bin + ".new"
+	bin, err = filepath.EvalSymlinks(bin)
+	if err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(bin), ".kvn-xray-")
+	if err != nil {
+		return err
+	}
+	keepStage := false
+	defer func() {
+		if !keepStage {
+			_ = os.RemoveAll(stage)
+		}
+	}()
+	tmp := filepath.Join(stage, "new")
 	if err := os.WriteFile(tmp, newBin, 0o755); err != nil {
 		return err
 	}
-	defer os.Remove(tmp)
 	if got := installedXray(tmp); got != want {
 		return fmt.Errorf("скачанный Xray сообщает версию %q вместо %q", got, want)
 	}
 	if out, err := exec.Command(tmp, "run", "-test", "-c", a.configPath).CombinedOutput(); err != nil {
 		return fmt.Errorf("новая версия отвергла текущий конфиг: %s", xrayError(out))
 	}
+	previous := filepath.Join(stage, "previous")
+	if err := os.Link(bin, previous); err != nil {
+		return fmt.Errorf("не удалось сохранить предыдущий бинарник Xray: %w", err)
+	}
 	if err := os.Rename(tmp, bin); err != nil {
 		return err
 	}
+	if err := restartUpdatedXray(); err != nil {
+		if rollbackErr := os.Rename(previous, bin); rollbackErr != nil {
+			keepStage = true
+			return fmt.Errorf("%w; откат бинарника: %v. Предыдущий файл: %s", err, rollbackErr, previous)
+		}
+		if rollbackErr := restartUpdatedXray(); rollbackErr != nil {
+			return fmt.Errorf("%w; запуск предыдущей версии: %v", err, rollbackErr)
+		}
+		return fmt.Errorf("%w; предыдущая версия восстановлена", err)
+	}
+	return nil
+}
+
+func restartUpdatedXray() error {
 	if out, err := exec.Command("systemctl", "restart", "xray").CombinedOutput(); err != nil {
 		return fmt.Errorf("перезапуск xray: %v %s", err, out)
+	}
+	// With Type=simple the restart command may finish before Xray starts listening.
+	time.Sleep(time.Second)
+	if err := exec.Command("systemctl", "is-active", "--quiet", "xray").Run(); err != nil {
+		return fmt.Errorf("служба Xray не активна после запуска: %w", err)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import Seg from '../ui/Seg.vue'
 import PublicSite from '../ui/PublicSite.vue'
 import ExternalSources from '../ui/ExternalSources.vue'
 import BackupRestore from '../ui/BackupRestore.vue'
+import UpdateCenter from '../ui/UpdateCenter.vue'
 import { t, lang, setLang } from '../i18n'
 import { ref } from 'vue'
 import QRCode from 'qrcode'
@@ -29,6 +30,7 @@ const puPoll = () => {
 }
 const publicSiteOpen = ref(false)
 const externalOpen = ref(false)
+const updatesOpen = ref(false)
 
 const doUpdatePanel = async () => { if (await updatePanel()) puPoll() }
 onBeforeUnmount(() => clearInterval(puTimer))
@@ -228,7 +230,10 @@ const langs = [{ value: 'ru', label: 'Русский' }, { value: 'en', label: '
     </section>
 
     <section v-if="routing" class="card">
-      <h2 class="h2">{{ t('updates') }}</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="h2">{{ t('updates') }}</h2>
+        <button type="button" class="btn btn-secondary" @click="updatesOpen = true">{{ t('updatesCenter.title') }}</button>
+      </div>
       <div class="flex flex-col gap-2">
         <div class="flex flex-wrap items-center gap-3">
           <span class="text-sm text-mute">{{ t('pu.title') }} · {{ t('pu.version') }}</span>
@@ -276,6 +281,7 @@ const langs = [{ value: 'ru', label: 'Русский' }, { value: 'en', label: '
     </section>
 
     <BackupRestore />
+    <UpdateCenter v-if="updatesOpen" @close="updatesOpen = false" />
 
     <section class="card">
       <h2 class="h2">{{ t('st.language') }}</h2>
