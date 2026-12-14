@@ -129,6 +129,7 @@ func (s *Server) Register(e *echo.Echo) {
 	api.DELETE("/nodes/:ip", s.deleteNode, admin)
 
 	api.GET("/backup", s.downloadBackup, admin)
+	api.POST("/backup/preview", s.previewBackup, admin)
 	api.POST("/backup/restore", s.uploadBackup, admin)
 
 	api.GET("/settings", s.getSettings, admin)

@@ -4,13 +4,14 @@ import Toggle from '../ui/Toggle.vue'
 import Seg from '../ui/Seg.vue'
 import PublicSite from '../ui/PublicSite.vue'
 import ExternalSources from '../ui/ExternalSources.vue'
+import BackupRestore from '../ui/BackupRestore.vue'
 import { t, lang, setLang } from '../i18n'
 import { ref } from 'vue'
 import QRCode from 'qrcode'
-import { routing, saving, saveMessage, saveError, latestXray, latestXrayError, fetchLatestXray, saveSettings, downloadBackup, logout,
+import { routing, saving, saveMessage, saveError, latestXray, latestXrayError, fetchLatestXray, saveSettings, logout,
   notify, notifyMessage, notifyError, saveNotify, testNotify, fmtDateTime, twofa, fetchTwofa, twofaPost,
   sshKeys, terminalLog, saveSSHKeys, panelVersion, panelNode, panelUpdating, updatePanel, fetchNodes, fetchSettings,
-  panelChannel, setPanelChannel, restoreBackup, loadAll } from '../store'
+  panelChannel, setPanelChannel } from '../store'
 
 // Обновление панели: пока идёт, раз в 5 с спрашиваем состояние (панель на минуту пропадёт)
 import { onBeforeUnmount } from 'vue'
@@ -26,28 +27,8 @@ const puPoll = () => {
     }
   }, 5000)
 }
-const backupFile = ref(null)
 const publicSiteOpen = ref(false)
 const externalOpen = ref(false)
-const restoring = ref(false)
-const restoreResult = ref('')
-const restoreError = ref('')
-
-async function applyBackup() {
-  if (!backupFile.value || !confirm(t('st.restoreConfirm'))) return
-  restoring.value = true
-  restoreResult.value = ''
-  restoreError.value = ''
-  try {
-    const result = await restoreBackup(backupFile.value)
-    restoreResult.value = t('st.restoreDone', { file: result.previous_backup })
-    loadAll(true)
-  } catch (error) {
-    restoreError.value = error.message
-  } finally {
-    restoring.value = false
-  }
-}
 
 const doUpdatePanel = async () => { if (await updatePanel()) puPoll() }
 onBeforeUnmount(() => clearInterval(puTimer))
@@ -294,23 +275,7 @@ const langs = [{ value: 'ru', label: 'Русский' }, { value: 'en', label: '
       </div>
     </section>
 
-    <section class="card">
-      <div class="flex flex-col gap-1.5">
-        <h2 class="h2">{{ t('backup') }}</h2>
-        <p class="text-[13px] text-mute leading-relaxed">{{ t('backupHint') }}</p>
-      </div>
-      <button type="button" class="btn self-start" @click="downloadBackup"><Icon name="download" :size="16" />{{ t('st.download') }}</button>
-      <form class="flex flex-col gap-3 border-t border-line pt-4" @submit.prevent="applyBackup">
-        <label for="restore-backup" class="label">{{ t('st.restore') }}</label>
-        <input id="restore-backup" class="input" type="file" accept=".sqlite,.sqlite3,.db" :disabled="restoring"
-          @change="backupFile = $event.target.files[0] || null">
-        <button type="submit" class="btn self-start" :disabled="restoring || !backupFile">
-          {{ t(restoring ? 'st.restoring' : 'st.restoreAction') }}
-        </button>
-        <p v-if="restoreResult" class="text-sm text-ok" role="status">{{ restoreResult }}</p>
-        <p v-if="restoreError" class="text-sm text-err" role="alert">{{ restoreError }}</p>
-      </form>
-    </section>
+    <BackupRestore />
 
     <section class="card">
       <h2 class="h2">{{ t('st.language') }}</h2>

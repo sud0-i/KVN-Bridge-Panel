@@ -75,13 +75,15 @@ export const downloadBackup = async () => {
   }
 }
 
-export const restoreBackup = async (file) => {
-  const res = await apiCall('api/backup/restore', {
-    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file
+const sendBackup = async (path, file, signal) => {
+  const res = await apiCall(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal
   })
   if (!res.ok) throw new Error(await readError(res))
   return await res.json()
 }
+export const previewBackup = (file, signal) => sendBackup('api/backup/preview', file, signal)
+export const restoreBackup = (file) => sendBackup('api/backup/restore', file)
 
 // ================= ФОРМАТИРОВАНИЕ =================
 export const GB = 1073741824

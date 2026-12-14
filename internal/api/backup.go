@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/labstack/echo/v4"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/backup"
+	"github.com/sud0-i/KVN-Bridge-Panel/internal/models"
 	"gorm.io/gorm"
 )
 
@@ -34,8 +36,45 @@ const maxBackupUpload = 512 << 20
 
 // uploadBackup accepts the same SQLite file as downloadBackup.
 func (s *Server) uploadBackup(c echo.Context) error {
+	return s.withBackupUpload(c, func(path string) error {
+		start := s.now()
+		name := "kvn-before-restore-" + start.UTC().Format("20060102-150405.000000000") + ".sqlite"
+		err := backup.Restore(c.Request().Context(), s.db, path, filepath.Join(s.cfg.BackupDir, name), func(tx *gorm.DB) error {
+			if err := EnsureSubTokens(tx); err != nil {
+				return err
+			}
+			return EnsureXHTTPPaths(tx)
+		})
+		if err != nil {
+			return backupOperationError(c, err)
+		}
+		var nodes []models.Node
+		baseline := map[string]string{}
+		if err := s.db.Select("ip", "last_seen").Find(&nodes).Error; err == nil {
+			for _, node := range nodes {
+				baseline[node.IP] = node.LastSeen.UTC().Format(time.RFC3339Nano)
+			}
+		}
+		return c.JSON(http.StatusOK, map[string]any{
+			"previous_backup": name, "restored_at": start, "nodes": baseline,
+		})
+	})
+}
+
+func (s *Server) previewBackup(c echo.Context) error {
+	return s.withBackupUpload(c, func(path string) error {
+		plan, err := backup.InspectRestore(c.Request().Context(), s.db, path)
+		if err != nil {
+			return backupOperationError(c, err)
+		}
+		return c.JSON(http.StatusOK, plan)
+	})
+}
+
+func (s *Server) withBackupUpload(c echo.Context, use func(string) error) error {
+	c.Response().Header().Set(echo.HeaderCacheControl, "no-store")
 	if !s.restoreMu.TryLock() {
-		return jsonError(c, http.StatusConflict, "Восстановление уже запущено")
+		return jsonError(c, http.StatusConflict, "Файл бэкапа уже обрабатывается")
 	}
 	defer s.restoreMu.Unlock()
 
@@ -54,19 +93,13 @@ func (s *Server) uploadBackup(c echo.Context) error {
 		return jsonError(c, http.StatusBadRequest, "Не удалось прочитать файл бэкапа")
 	}
 
-	name := "kvn-before-restore-" + s.now().UTC().Format("20060102-150405.000000000") + ".sqlite"
-	err = backup.Restore(c.Request().Context(), s.db, file.Name(), filepath.Join(s.cfg.BackupDir, name), func(tx *gorm.DB) error {
-		if err := EnsureSubTokens(tx); err != nil {
-			return err
-		}
-		return EnsureXHTTPPaths(tx)
-	})
+	return use(file.Name())
+}
+
+func backupOperationError(c echo.Context, err error) error {
 	if errors.Is(err, backup.ErrInvalidBackup) {
 		return jsonError(c, http.StatusBadRequest, err.Error())
 	}
-	if err != nil {
-		log.Printf("Ошибка восстановления базы: %v", err)
-		return jsonError(c, http.StatusInternalServerError, "Не удалось восстановить базу. Проверьте журнал Мастера")
-	}
-	return c.JSON(http.StatusOK, map[string]string{"previous_backup": name})
+	log.Printf("Ошибка обработки бэкапа: %v", err)
+	return jsonError(c, http.StatusInternalServerError, "Не удалось обработать бэкап. Проверьте журнал Мастера")
 }

@@ -297,7 +297,9 @@ The panel saves a copy of the database to `/opt/kvn-panel/data/backups` every da
 a fresh copy with the "💾 Backup" button and keep it off the server, together with
 `/opt/kvn-panel/.env`.
 
-In **Settings → Backup**, select the SQLite file and confirm restoration. The panel checks the file,
+In **Settings → Backup**, select the SQLite file and choose **Check backup**. The preview shows the
+expected users and nodes, the local bridge, and potential domain or registration differences.
+After confirmation, the panel checks the file,
 saves the previous database in the backup directory, and preserves the local bridge registration and
 current sign-in settings. Remote agents need node tokens that match the restored database.
 

@@ -35,6 +35,15 @@ var restoreTables = []restoreTable{
 // Restore checks the incoming SQLite file, saves the current database, then
 // replaces the data in one transaction while keeping the local bridge and login.
 func Restore(ctx context.Context, database *gorm.DB, path, safetyPath string, normalize func(*gorm.DB) error) error {
+	return withIncomingBackup(ctx, database, path, func(conn *gorm.DB, columns map[string]string) error {
+		if err := Snapshot(conn, safetyPath); err != nil {
+			return err
+		}
+		return applyRestore(conn, columns, normalize)
+	})
+}
+
+func withIncomingBackup(ctx context.Context, database *gorm.DB, path string, use func(*gorm.DB, map[string]string) error) error {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return err
@@ -65,63 +74,64 @@ func Restore(ctx context.Context, database *gorm.DB, path, safetyPath string, no
 			columns[table.name] = list
 		}
 
-		if err := Snapshot(conn, safetyPath); err != nil {
+		return use(conn, columns)
+	})
+}
+
+func applyRestore(conn *gorm.DB, columns map[string]string, normalize func(*gorm.DB) error) error {
+	return conn.Transaction(func(tx *gorm.DB) error {
+		var existing []models.Node
+		if err := tx.Find(&existing).Error; err != nil {
+			return fmt.Errorf("чтение текущих нод: %w", err)
+		}
+		var local []models.Node
+		for _, node := range existing {
+			if node.IsLocalBridge() {
+				local = append(local, node)
+			}
+		}
+		var loginSettings []models.Setting
+		if err := tx.Where("key IN ?", []string{"totp", "panel_channel"}).Find(&loginSettings).Error; err != nil {
+			return fmt.Errorf("чтение параметров входа: %w", err)
+		}
+
+		for _, table := range restoreTables {
+			name := quotedIdentifier(table.name)
+			if err := tx.Exec("DELETE FROM main." + name).Error; err != nil {
+				return err
+			}
+			if list := columns[table.name]; list != "" {
+				query := "INSERT INTO main." + name + " (" + list + ") SELECT " + list + " FROM incoming." + name
+				if err := tx.Exec(query).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		if len(local) > 0 {
+			if err := tx.Where("local_bridge = ? OR (reality_dest <> '' AND COALESCE(self_steal_domain, '') = '')", true).Delete(&models.Node{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&local).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("key IN ?", []string{"totp", "panel_channel"}).Delete(&models.Setting{}).Error; err != nil {
 			return err
 		}
-		return conn.Transaction(func(tx *gorm.DB) error {
-			var existing []models.Node
-			if err := tx.Find(&existing).Error; err != nil {
-				return fmt.Errorf("чтение текущих нод: %w", err)
-			}
-			var local []models.Node
-			for _, node := range existing {
-				if node.IsLocalBridge() {
-					local = append(local, node)
-				}
-			}
-			var loginSettings []models.Setting
-			if err := tx.Where("key IN ?", []string{"totp", "panel_channel"}).Find(&loginSettings).Error; err != nil {
-				return fmt.Errorf("чтение параметров входа: %w", err)
-			}
-
-			for _, table := range restoreTables {
-				name := quotedIdentifier(table.name)
-				if err := tx.Exec("DELETE FROM main." + name).Error; err != nil {
-					return err
-				}
-				if list := columns[table.name]; list != "" {
-					query := "INSERT INTO main." + name + " (" + list + ") SELECT " + list + " FROM incoming." + name
-					if err := tx.Exec(query).Error; err != nil {
-						return err
-					}
-				}
-			}
-
-			if len(local) > 0 {
-				if err := tx.Where("local_bridge = ? OR (reality_dest <> '' AND COALESCE(self_steal_domain, '') = '')", true).Delete(&models.Node{}).Error; err != nil {
-					return err
-				}
-				if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&local).Error; err != nil {
-					return err
-				}
-			}
-			if err := tx.Where("key IN ?", []string{"totp", "panel_channel"}).Delete(&models.Setting{}).Error; err != nil {
+		if len(loginSettings) > 0 {
+			if err := tx.Create(&loginSettings).Error; err != nil {
 				return err
 			}
-			if len(loginSettings) > 0 {
-				if err := tx.Create(&loginSettings).Error; err != nil {
-					return err
-				}
-			}
-			// A queued reboot or notification from the backup should not run again.
-			if err := tx.Exec("UPDATE nodes SET pending_action = '', pending_at = NULL, awg_seen = NULL").Error; err != nil {
-				return err
-			}
-			if err := tx.Exec("DELETE FROM notify_messages WHERE sent_at IS NULL AND COALESCE(failed, 0) = 0").Error; err != nil {
-				return err
-			}
-			return normalize(tx)
-		})
+		}
+		// A queued reboot or notification from the backup should not run again.
+		if err := tx.Exec("UPDATE nodes SET pending_action = '', pending_at = NULL, awg_seen = NULL").Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM notify_messages WHERE sent_at IS NULL AND COALESCE(failed, 0) = 0").Error; err != nil {
+			return err
+		}
+		return normalize(tx)
 	})
 }
 

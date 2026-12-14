@@ -1,9 +1,12 @@
 package api
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/backup"
@@ -52,6 +55,23 @@ func TestRestoreBackupKeepsLocalBridgeAndLogin(t *testing.T) {
 	}
 
 	auth := live.adminToken()
+	if rec := live.do("POST", "/api/backup/preview", "invalid", auth); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid backup preview accepted: %d %s", rec.Code, rec.Body)
+	}
+	rec := live.do("POST", "/api/backup/preview", string(input), auth)
+	var plan backup.RestorePlan
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &plan) != nil || !plan.HasCurrentBridge ||
+		plan.Users != 1 || len(plan.Nodes) != 2 || !plan.Nodes[0].KeptLocal || plan.Nodes[0].IP != currentIP ||
+		len(plan.RemovedLocalIPs) != 1 || plan.RemovedLocalIPs[0] != oldIP || strings.Contains(rec.Body.String(), "restored-sub") {
+		t.Fatalf("unexpected plan: %d %s", rec.Code, rec.Body)
+	}
+	if entries, err := os.ReadDir(live.s.cfg.BackupDir); err != nil || len(entries) != 0 {
+		t.Fatalf("preview created a safety copy: %v, %v", entries, err)
+	}
+	var before int64
+	if err := live.db.Model(&models.User{}).Count(&before).Error; err != nil || before != 0 {
+		t.Fatalf("preview changed the user table: %d, %v", before, err)
+	}
 	if rec := live.do("POST", "/api/backup/restore", "invalid", auth); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid backup accepted: %d %s", rec.Code, rec.Body)
 	}
@@ -78,5 +98,10 @@ func TestRestoreBackupKeepsLocalBridgeAndLogin(t *testing.T) {
 	var found models.User
 	if err := live.db.First(&found, "id = ?", "restored-user").Error; err != nil || found.SubToken != "restored-sub" {
 		t.Fatalf("restored user: %s, %v", found.SubToken, err)
+	}
+	rec = live.do("GET", "/sub/restored-sub?format=base64", "", nil)
+	body, err := base64.StdEncoding.DecodeString(rec.Body.String())
+	if rec.Code != http.StatusOK || err != nil || !strings.Contains(string(body), currentIP) {
+		t.Fatalf("previous subscription does not use the preserved local bridge: %d", rec.Code)
 	}
 }
