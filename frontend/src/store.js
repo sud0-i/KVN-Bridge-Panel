@@ -573,7 +573,11 @@ export const fetchLinks = async () => {
 }
 
 // Текущее состояние канала до экзита (за последние 10 минут) — для Обзора
-export const linkTo = (ip) => links.value?.links?.find(l => l.to === ip)?.current || null
+export const channelKey = (from, to) => from + '>' + to
+export const channels = computed(() => new Map(
+  (links.value?.links || []).map(series => [channelKey(series.from, series.to), series])
+))
+export const highLoss = point => point && point.loss_pct >= (links.value?.alert_pct ?? 10)
 
 // ================= ПОКАЗАТЕЛИ СЕРВЕРОВ И ДЕЙСТВИЯ =================
 export const metrics = ref(null) // { since, step_minutes, alerts, nodes: [{node, points, current, last}] }
@@ -775,8 +779,18 @@ export const attention = computed(() => {
       if (m.retrans >= lim.retrans) out.push({ kind: 'warn', title: t('att.retrans', { name }), text: t('att.retransText', { v: m.retrans }), view: 'nodes' })
       if (m.cpu >= lim.cpu) out.push({ kind: 'warn', title: t('att.cpu', { name }), text: t('att.cpuText', { v: m.cpu }), view: 'nodes' })
     }
-    const link = n.Type === 'exit' && n.IsOnline ? linkTo(n.IP) : null
-    if (link && link.loss_pct >= (links.value?.alert_pct ?? 10)) out.push({ kind: 'warn', title: t('att.link', { name }), text: t('att.linkText', { loss: link.loss_pct, ms: link.avg_ms }), view: 'nodes' })
+    if (n.Type === 'exit' && n.IsOnline) {
+      for (const bridge of bridges.value) {
+        const link = channels.value.get(channelKey(bridge.IP, n.IP))?.current
+        if (!bridge.IsOnline || !highLoss(link)) continue
+        out.push({
+          kind: 'warn',
+          title: t('att.link', { name: nodeName(bridge) + ' → ' + name }),
+          text: t('att.linkText', { loss: link.loss_pct, ms: link.avg_ms }),
+          view: 'nodes'
+        })
+      }
+    }
     if (n.SNIError) out.push({ kind: 'warn', title: t('att.sni', { name }), text: n.SNIError, view: 'nodes' })
     if (n.WarpError && n.IsOnline) out.push({ kind: 'warn', title: t('att.warp', { name }), text: n.WarpError, view: 'nodes' })
     if (n.IsOnline && agentPending(n)) out.push({ kind: 'acc', title: t('att.agent', { name }), text: t('att.agentText'), view: 'nodes' })

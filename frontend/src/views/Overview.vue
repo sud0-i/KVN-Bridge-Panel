@@ -1,7 +1,8 @@
 <script setup>
 import Icon from '../ui/Icon.vue'
 import { t } from '../i18n'
-import { overview, attention, topUsers, bridges, exits, hasExits, nodeName, fmtGB, used, routing, openUserModal, users, linkTo, links } from '../store'
+import Topology from '../ui/Topology.vue'
+import { overview, attention, topUsers, bridges, exits, hasExits, nodeName, fmtGB, used, routing, openUserModal, users } from '../store'
 
 defineEmits(['go'])
 
@@ -70,8 +71,6 @@ const attIcon = { err: 'text-err', warn: 'text-warn', acc: 'text-acc' }
               class="flex-1 text-left bg-surf2 border border-line rounded-lg px-4 py-3 flex flex-col gap-1 hover:border-dim transition-colors">
               <span class="flex items-center gap-2 font-semibold text-sm"><span :class="['w-2 h-2 rounded-full', dot(n)]"></span>{{ nodeName(n) }} <span class="text-dim font-normal">· {{ t('nd.roleExit') }}</span></span>
               <span class="text-xs text-mute font-mono">{{ n.IP }}</span>
-              <span v-if="linkTo(n.IP)" :class="['text-xs tabular-nums', linkTo(n.IP).loss_pct >= (links?.alert_pct ?? 10) ? 'text-err' : 'text-dim']">
-                {{ t('ov.linkNow', { ms: linkTo(n.IP).avg_ms, loss: linkTo(n.IP).loss_pct }) }}</span>
             </button>
           </div>
         </template>
@@ -81,6 +80,7 @@ const attIcon = { err: 'text-err', warn: 'text-warn', acc: 'text-acc' }
           <span class="text-xs text-mute">{{ t('ov.warpRules', { n: routing?.warp_rules?.length || 0 }) }}</span>
         </div>
       </div>
+      <Topology v-if="bridges.length && exits.length" />
       <div v-if="hasExits && routing" class="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-mute">
         <span>{{ t('ov.linkLabel') }} <span class="text-fg">{{ routing.exit_link === 'cdn' && routing.cdn ? t('pr.linkCDN') : (routing.exit_link !== 'tcp' && routing.xhttp ? 'XHTTP' : 'TCP') }}</span></span>
         <span>{{ t('ov.failClosed') }}</span>
