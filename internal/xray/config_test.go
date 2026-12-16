@@ -353,6 +353,14 @@ func TestHysteriaInbound(t *testing.T) {
 			t.Fatal("в этом конфиге нет экзитов, балансировщика быть не должно")
 		}
 	}
+	withObfs.Hysteria.Gecko = true
+	stream = find(build(t, withObfs))["streamSettings"].(map[string]any)
+	mask := stream["finalmask"].(map[string]any)["udp"].([]any)[0].(map[string]any)
+	settings := mask["settings"].(map[string]any)
+	if mask["type"] != "salamander" || settings["packetSize"] != "512-1200" || settings["password"] != "pw" {
+		t.Fatal("неверная конфигурация Gecko")
+	}
+
 	plain := base
 	plain.Hysteria = &protocol.Hysteria{CertFile: "/c.crt", KeyFile: "/c.key"}
 	if find(build(t, plain))["streamSettings"].(map[string]any)["finalmask"] != nil {

@@ -106,8 +106,9 @@ type Maintenance struct {
 
 // Hysteria — настройки входа Hysteria2 на ноде
 type Hysteria struct {
-	// Obfs — пароль маскировки salamander (пусто — без маскировки, выглядит как HTTP/3)
+	// Пустой пароль отключает оба режима маскировки.
 	Obfs          string `json:"obfs,omitempty"`
+	Gecko         bool   `json:"gecko,omitempty"`
 	PublicTLSName string `json:"public_tls_name,omitempty"`
 	CaddyInDocker bool   `json:"caddy_in_docker,omitempty"`
 	// CertFile/KeyFile заполняет агент: сертификат и ключ лежат только на ноде

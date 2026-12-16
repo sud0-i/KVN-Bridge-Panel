@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -36,20 +37,33 @@ type PageSettings struct {
 
 const pageKey = "page"
 
-// DefaultClients — проверенные клиенты с deeplink-импортом подписки
+// DefaultClients — приложения на новой странице подписки.
 func DefaultClients() []AppClient {
-	return []AppClient{
+	const throne = "https://github.com/throneproj/Throne/releases/latest"
+	const desktop = "https://github.com/Dushnilin/tachyon-desktop/releases/latest"
+	const incy = "https://incy.cc/"
+	return append([]AppClient{
 		{
-			Name:     "Karing",
-			Deeplink: "karing://install-config?url={url_enc}&name={name}",
+			Name:      "INCY",
+			Deeplink:  "incy://add/{url}",
+			Downloads: map[string]string{"ios": incy, "android": incy, "windows": incy, "macos": incy, "linux": incy},
+		},
+		{
+			Name:      "Throne",
+			Downloads: map[string]string{"windows": throne, "macos": throne, "linux": throne},
+		},
+		{
+			Name: "Tachyon",
 			Downloads: map[string]string{
-				"ios":     "https://apps.apple.com/app/karing/id6472431552",
-				"android": "https://github.com/KaringX/karing/releases/latest",
-				"windows": "https://github.com/KaringX/karing/releases/latest",
-				"macos":   "https://github.com/KaringX/karing/releases/latest",
-				"linux":   "https://github.com/KaringX/karing/releases/latest",
+				"android": "https://github.com/Dushnilin/tachyon-proxy/releases/latest",
+				"windows": desktop, "macos": desktop, "linux": desktop,
 			},
 		},
+	}, commonClients()...)
+}
+
+func commonClients() []AppClient {
+	return []AppClient{
 		{
 			Name:     "Happ",
 			Deeplink: "happ://add/{url}",
@@ -75,6 +89,23 @@ func DefaultClients() []AppClient {
 	}
 }
 
+// Обновляем только точную копию прежнего набора, включая ссылки и порядок.
+func legacyClients() []AppClient {
+	return append([]AppClient{
+		{
+			Name:     "Karing",
+			Deeplink: "karing://install-config?url={url_enc}&name={name}",
+			Downloads: map[string]string{
+				"ios":     "https://apps.apple.com/app/karing/id6472431552",
+				"android": "https://github.com/KaringX/karing/releases/latest",
+				"windows": "https://github.com/KaringX/karing/releases/latest",
+				"macos":   "https://github.com/KaringX/karing/releases/latest",
+				"linux":   "https://github.com/KaringX/karing/releases/latest",
+			},
+		},
+	}, commonClients()...)
+}
+
 func defaultPage() PageSettings {
 	return PageSettings{Title: "KVN", Clients: DefaultClients()}
 }
@@ -85,6 +116,9 @@ func (s *Server) loadPage() PageSettings {
 	if err := s.db.First(&st, "key = ?", pageKey).Error; err == nil {
 		p.Clients = nil // сохранённый список заменяет встроенный целиком
 		_ = json.Unmarshal([]byte(st.Value), &p)
+		if reflect.DeepEqual(p.Clients, legacyClients()) {
+			p.Clients = DefaultClients()
+		}
 	}
 	return p
 }

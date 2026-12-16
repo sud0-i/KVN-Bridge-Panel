@@ -121,8 +121,11 @@ func Build(s protocol.SyncResponse, privateKey string) ([]byte, error) {
 			"hysteriaSettings": obj{"version": 2},
 		}
 		if h.Obfs != "" {
-			// salamander: пакеты не похожи на QUIC/HTTP3 — выглядят как случайный шум
-			stream["finalmask"] = obj{"udp": []obj{{"type": "salamander", "settings": obj{"password": h.Obfs}}}}
+			settings := obj{"password": h.Obfs}
+			if h.Gecko {
+				settings["packetSize"] = "512-1200"
+			}
+			stream["finalmask"] = obj{"udp": []obj{{"type": "salamander", "settings": settings}}}
 		}
 		inbounds = append(inbounds, obj{
 			"tag":            "hy2-in",

@@ -162,6 +162,26 @@ func TestHysteria(t *testing.T) {
 		t.Fatalf("неверный outbound hysteria2: %v", hy)
 	}
 
+	ev.putSettings(`{"region_route":"warp","hysteria":true,"hysteria_obfs":true,"hysteria_gecko":true}`)
+	h := ev.syncWithCert(bridge, cert).Hysteria
+	if h == nil || !h.Gecko || h.Obfs != obfs {
+		t.Fatal("при переходе на Gecko должен сохраниться пароль")
+	}
+	raw, err := base64.StdEncoding.DecodeString(ev.do("GET", "/sub/tok12345?format=base64", "", nil).Body.String())
+	if err != nil || !strings.Contains(string(raw), "obfs=gecko") || !strings.Contains(string(raw), "obfs-password="+obfs) {
+		t.Fatal("в Base64-подписке нет параметров Gecko")
+	}
+	hy = nil
+	for _, o := range ev.singbox("sing-box").Outbounds {
+		if o["type"] == "hysteria2" {
+			hy = o
+		}
+	}
+	mask, _ := hy["obfs"].(map[string]any)
+	if mask["type"] != "gecko" || mask["password"] != obfs {
+		t.Fatal("неверная маскировка в sing-box JSON")
+	}
+
 	// Мусор вместо сертификата не сохраняется
 	for _, bad := range []string{"not base64!", base64.StdEncoding.EncodeToString([]byte("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"))} {
 		if parseHy2Cert(bad) != "" {

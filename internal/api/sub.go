@@ -29,9 +29,10 @@ type subServer struct {
 	Name      string
 	XHTTPPath string // пусто — основной вариант (TCP + Vision)
 	FP        string // отпечаток TLS для клиента
-	// Hy2 — сервер Hysteria2 (UDP 443) вместо VLESS; Obfs — пароль salamander (пусто — без маскировки)
-	Hy2  bool
-	Obfs string
+	// Hy2 — сервер Hysteria2. Пустой Obfs означает отсутствие маскировки.
+	Hy2      bool
+	Obfs     string
+	ObfsType string
 	// CDN — через CDN-домен ноды (XHTTP поверх TLS на CDNPort) вместо прямого подключения
 	CDN bool
 	// MieruPorts — сервер mieru на этих портах
@@ -144,7 +145,7 @@ func hy2Link(userID string, srv subServer) string {
 		q.Set("pinSHA256", hy2Pin(n.Hy2Cert))
 	}
 	if srv.Obfs != "" {
-		q.Set("obfs", "salamander")
+		q.Set("obfs", srv.ObfsType)
 		q.Set("obfs-password", srv.Obfs)
 	}
 	return fmt.Sprintf("hysteria2://%s@%s:%d/?%s#%s", url.PathEscape(userID), host, protocol.HysteriaPort, q.Encode(), url.PathEscape(srv.Name))
@@ -201,7 +202,11 @@ func (s *Server) subServers() ([]subServer, error) {
 		}
 		// Hysteria2 — только когда нода уже прислала свой сертификат (иначе клиенту нечем её проверить)
 		if h := routing.hysteria(); h != nil && (n.Hy2TrustedName != "" || hy2ServerName(n.Hy2Cert) != "") {
-			variants = append(variants, subServer{Node: n, Name: serverName(n, suffix+" Hy2"), Hy2: true, Obfs: h.Obfs})
+			mode := "salamander"
+			if h.Gecko {
+				mode = "gecko"
+			}
+			variants = append(variants, subServer{Node: n, Name: serverName(n, suffix+" Hy2"), Hy2: true, Obfs: h.Obfs, ObfsType: mode})
 		}
 		for _, v := range variants {
 			push(v)
@@ -427,17 +432,18 @@ var subTexts = map[string]map[string]string{
 		"reasonQuota":   "The traffic limit is used up. Contact the administrator.",
 		"step1":         "1. Install an app",
 		"step2":         "2. Add the subscription",
-		"step2Hint":     "Tap “Add” next to the app you installed. If nothing happens, copy the link and add it in the app manually.",
+		"step2Hint":     "Tap “Add” or copy the subscription link and import it in your app.",
 		"step3":         "3. Connect",
 		"step3Hint":     "Turn on the connection in the app. The server list updates by itself.",
 		"download":      "Download",
 		"add":           "Add",
 		"copySub":       "Copy subscription link",
-		"copySteer":     "Copy link for Steer / OpenWrt",
+		"copySteer":     "Copy link for Tachyon / Steer / OpenWrt (Base64)",
 		"copied":        "Copied!",
 		"qr":            "Or scan the QR code in the app on another device",
 		"manual":        "Manual setup",
 		"copyConfig":    "Copy configuration",
+		"copyLink":      "Copy link",
 		"noServers":     "Servers are unavailable right now, try again later.",
 		"support":       "Need help? Write to us",
 		"direct":        "“direct” servers connect without the bridge: lower ping, but may be less stable on some networks.",
@@ -464,17 +470,18 @@ var subTexts = map[string]map[string]string{
 		"reasonQuota":   "Лимит трафика исчерпан. Напиши администратору.",
 		"step1":         "1. Установи приложение",
 		"step2":         "2. Добавь подписку",
-		"step2Hint":     "Нажми «Добавить» рядом с установленным приложением. Если ничего не произошло — скопируй ссылку и добавь её в приложении вручную.",
+		"step2Hint":     "Нажми «Добавить» или скопируй ссылку подписки и импортируй её в приложении.",
 		"step3":         "3. Подключись",
 		"step3Hint":     "Включи подключение в приложении. Список серверов обновляется сам.",
 		"download":      "Скачать",
 		"add":           "Добавить",
 		"copySub":       "Скопировать ссылку подписки",
-		"copySteer":     "Скопировать ссылку для Steer / OpenWrt",
+		"copySteer":     "Скопировать ссылку для Tachyon / Steer / OpenWrt (Base64)",
 		"copied":        "Скопировано!",
 		"qr":            "Или отсканируй QR-код в приложении на другом устройстве",
 		"manual":        "Ручная настройка",
 		"copyConfig":    "Скопировать конфигурацию",
+		"copyLink":      "Копировать",
 		"noServers":     "Серверы сейчас недоступны, попробуй позже.",
 		"support":       "Нужна помощь? Напиши нам",
 		"direct":        "Серверы «direct» подключаются без моста: пинг ниже, но в некоторых сетях может работать хуже.",
@@ -514,7 +521,8 @@ p{color:#9ca3af;margin:4px 0}
 .apps{display:none;margin-top:10px}
 .apps.on{display:block}
 .app{display:flex;align-items:center;gap:8px;background:#111827;border:1px solid #374151;border-radius:12px;padding:10px 12px;margin-top:8px}
-.app b{flex:1}
+.app{flex-wrap:wrap}
+.app b{flex:1;overflow-wrap:anywhere}
 a.btn,button{display:inline-block;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:8px 14px;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer}
 a.btn.gray{background:#374151}
 button.wide{width:100%;padding:12px;font-size:16px;margin-top:10px}
@@ -550,7 +558,7 @@ a{color:#60a5fa}
     {{range .Apps}}
     <div class="app"><b>{{.Name}}</b>
       <a class="btn gray" href="{{.Download}}" target="_blank" rel="noopener">{{$.T.download}}</a>
-      {{if .Deeplink}}<a class="btn" href="{{.Deeplink}}">{{$.T.add}}</a>{{end}}
+      {{if .Deeplink}}<a class="btn" href="{{.Deeplink}}">{{$.T.add}}</a>{{else}}<button type="button" class="btn" data-copy="{{$.SteerURL}}">{{$.T.copyLink}}</button>{{end}}
     </div>
     {{end}}
   </div>

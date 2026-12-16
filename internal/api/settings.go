@@ -57,9 +57,10 @@ type Routing struct {
 	ExitLink string `json:"exit_link"`
 	// Hysteria — вход Hysteria2 (UDP 443) на всех нодах и серверы Hy2 в подписке
 	Hysteria bool `json:"hysteria"`
-	// HysteriaObfs — маскировка salamander: пакеты похожи на шум, а не на HTTP/3
-	HysteriaObfs bool `json:"hysteria_obfs"`
-	// HysteriaObfsPassword — общий пароль salamander; генерируется сам, в панели не правится
+	// Старые настройки с hysteria_obfs=true используют Salamander.
+	HysteriaObfs  bool `json:"hysteria_obfs"`
+	HysteriaGecko bool `json:"hysteria_gecko"`
+	// Общий пароль обоих режимов сохраняется при переключении.
 	HysteriaObfsPassword string `json:"-"`
 	// XrayVersion — какая версия Xray должна стоять на нодах ("26.3.27"); пусто — не трогать
 	XrayVersion string `json:"xray_version"`
@@ -118,6 +119,7 @@ func (r Routing) hysteria() *protocol.Hysteria {
 	h := &protocol.Hysteria{}
 	if r.HysteriaObfs {
 		h.Obfs = r.HysteriaObfsPassword
+		h.Gecko = r.HysteriaGecko
 	}
 	return h
 }

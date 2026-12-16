@@ -8,6 +8,18 @@ import { t } from '../i18n'
 import { routing, fingerprints, hasExits, preview, saveSettings, nodes } from '../store'
 
 const fpOptions = computed(() => fingerprints.value.map(v => ({ value: v, label: v })))
+const obfsMode = computed({
+  get: () => !routing.value.hysteria_obfs ? 'off' : routing.value.hysteria_gecko ? 'gecko' : 'salamander',
+  set(mode) {
+    routing.value.hysteria_obfs = mode !== 'off'
+    routing.value.hysteria_gecko = mode === 'gecko'
+  },
+})
+const obfsOptions = computed(() => [
+  { value: 'off', label: t('pr.obfsOff') },
+  { value: 'salamander', label: 'Salamander' },
+  { value: 'gecko', label: 'Gecko' },
+])
 const linkOptions = computed(() => [
   { value: 'tcp', label: 'TCP (Vision)' },
   { value: 'xhttp', label: 'XHTTP', disabled: !routing.value?.xhttp },
@@ -60,12 +72,10 @@ const cdnNodes = computed(() => nodes.value.filter(n => n.CDNDomain))
             </div>
             <Toggle v-model="routing.hysteria" label="Hysteria2" />
           </div>
-          <div v-if="routing.hysteria" class="border-t border-line pt-4 flex items-start gap-4">
-            <div class="flex flex-col gap-1.5 flex-1">
-              <span class="text-sm font-medium">{{ t('pr.salamander') }}</span>
-              <span class="text-[13px] text-mute leading-relaxed">{{ t('hysteriaObfsHint') }}</span>
-            </div>
-            <Toggle v-model="routing.hysteria_obfs" :label="t('pr.salamander')" />
+          <div v-if="routing.hysteria" class="border-t border-line pt-4 flex flex-col gap-2">
+            <span class="text-sm font-medium">{{ t('hysteriaObfs') }}</span>
+            <Seg v-model="obfsMode" :options="obfsOptions" :label="t('hysteriaObfs')" />
+            <p class="hint">{{ t('hysteriaObfsHint') }}</p>
           </div>
         </section>
 

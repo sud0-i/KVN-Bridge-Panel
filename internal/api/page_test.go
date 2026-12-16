@@ -26,9 +26,13 @@ func TestSubscriptionPage(t *testing.T) {
 
 	page := ev.do("GET", "/sub/tok12345", "", browserHeaders).Body.String()
 	for _, want := range []string{
-		`href="karing://install-config?url=http%3a%2f%2fexample.com%2fsub%2ftok12345&amp;name=KVN"`,
+		`href="incy://add/http://example.com/sub/tok12345"`,
 		`href="happ://add/http://example.com/sub/tok12345"`,
-		`href="https://apps.apple.com/app/karing/id6472431552"`,
+		`href="https://incy.cc/"`,
+		`href="https://github.com/throneproj/Throne/releases/latest"`,
+		`href="https://github.com/Dushnilin/tachyon-proxy/releases/latest"`,
+		`href="https://github.com/Dushnilin/tachyon-desktop/releases/latest"`,
+		`data-copy="http://example.com/sub/tok12345?format=base64"`,
 		`class="tab on" data-tab="ios"`, // iPhone — сразу вкладка iOS
 		"3.00 GB", "10.00 GB", "01.06.2026",
 		"data:image/png;base64,",
@@ -36,6 +40,9 @@ func TestSubscriptionPage(t *testing.T) {
 		if !strings.Contains(strings.ToLower(page), strings.ToLower(want)) {
 			t.Errorf("на странице нет %s", want)
 		}
+	}
+	if strings.Contains(strings.ToLower(page), "karing") {
+		t.Fatal("Karing остался в списке приложений")
 	}
 	if strings.Contains(page, "ZgotmplZ") {
 		t.Fatal("html/template вырезал ссылку")
@@ -53,6 +60,24 @@ func TestSubscriptionPage(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), subTexts["en"]["reasonExpired"]) ||
 		strings.Contains(rec.Body.String(), "vless://") {
 		t.Fatalf("истёкшая подписка: %d", rec.Code)
+	}
+}
+
+func TestLegacyAppList(t *testing.T) {
+	ev := newEnv(t)
+	old := PageSettings{Title: "Home", Clients: legacyClients()}
+	for _, custom := range []bool{false, true} {
+		if custom {
+			old.Clients[0].Downloads["android"] = "https://example.com/app"
+		}
+		body, _ := json.Marshal(old)
+		if rec := ev.do("PUT", "/api/page-settings", string(body), ev.adminToken()); rec.Code != http.StatusOK {
+			t.Fatal(rec.Body.String())
+		}
+		got := ev.s.loadPage()
+		if got.Title != old.Title || (got.Clients[0].Name == "Karing") != custom {
+			t.Fatalf("неверное обновление списка приложений: %+v", got)
+		}
 	}
 }
 

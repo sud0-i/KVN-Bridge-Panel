@@ -92,7 +92,7 @@ func singboxConfig(userID, title string, servers []subServer, withXHTTP bool) ([
 				"tls":         tls,
 			}
 			if srv.Obfs != "" {
-				hy["obfs"] = obj{"type": "salamander", "password": srv.Obfs}
+				hy["obfs"] = obj{"type": srv.ObfsType, "password": srv.Obfs}
 			}
 			proxies = append(proxies, hy)
 			tags = append(tags, srv.Name)
