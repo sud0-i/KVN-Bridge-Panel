@@ -30,11 +30,11 @@ const attIcon = { err: 'text-err', warn: 'text-warn', acc: 'text-acc' }
         <span class="text-2xl sm:text-[30px] font-semibold tabular-nums tracking-tight">{{ overview.usersActive }}</span>
         <span class="text-xs sm:text-[13px] text-dim">{{ t('ov.usersNote', { n: overview.usersTotal }) }}</span>
       </div>
-      <div class="card gap-1.5 sm:gap-2">
+      <button type="button" @click="$emit('go', 'statistics')" class="card text-left hover:border-acc gap-1.5 sm:gap-2">
         <span class="text-xs sm:text-[13px] text-mute">{{ t('ov.traffic') }}</span>
         <span class="text-2xl sm:text-[30px] font-semibold tabular-nums tracking-tight">{{ fmtGB(overview.traffic) }} <span class="text-base text-mute font-normal">{{ t('gb') }}</span></span>
-        <span class="text-xs sm:text-[13px] text-dim">{{ t('ov.trafficNote') }}</span>
-      </div>
+        <span class="text-xs sm:text-[13px] text-acc">{{ t('ov.trafficNote') }}</span>
+      </button>
       <div class="card gap-1.5 sm:gap-2">
         <span class="text-xs sm:text-[13px] text-mute">{{ t('ov.expiring') }}</span>
         <span :class="['text-2xl sm:text-[30px] font-semibold tabular-nums tracking-tight', overview.expiringSoon ? 'text-warn' : '']">{{ overview.expiringSoon }}</span>

@@ -4,6 +4,7 @@ defineProps({ name: { type: String, required: true }, size: { type: [Number, Str
 
 const paths = {
   overview: 'M3 13h8V3H3z M13 21h8V11h-8z M3 21h8v-6H3z M13 3v6h8V3z',
+  statistics: 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
   nodes: 'M4 3h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M4 14h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z M6 6.5h.01 M6 17.5h.01',
   protocols: 'M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z',

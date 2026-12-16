@@ -5,6 +5,7 @@ import { t, lang, setLang } from './i18n'
 import Icon from './ui/Icon.vue'
 import Sheet from './ui/Sheet.vue'
 import Overview from './views/Overview.vue'
+import Statistics from './views/Statistics.vue'
 import Users from './views/Users.vue'
 import Nodes from './views/Nodes.vue'
 import Protocols from './views/Protocols.vue'
@@ -47,6 +48,7 @@ const doLogin = async () => {
 // --- РАЗДЕЛЫ (адрес в #, чтобы обновление страницы оставляло на месте) ---
 const views = {
   overview: { icon: 'overview', comp: Overview },
+  statistics: { icon: 'statistics', comp: Statistics },
   users: { icon: 'users', comp: Users },
   nodes: { icon: 'nodes', comp: Nodes },
   protocols: { icon: 'protocols', comp: Protocols },
@@ -54,8 +56,8 @@ const views = {
   page: { icon: 'page', comp: Page },
   settings: { icon: 'settings', comp: Settings },
 }
-const mainTabs = ['overview', 'users', 'nodes', 'protocols']
-const moreTabs = ['routing', 'page', 'settings']
+const mainTabs = ['overview', 'users', 'nodes', 'statistics']
+const moreTabs = ['protocols', 'routing', 'page', 'settings']
 
 const fromHash = () => {
   const v = location.hash.replace(/^#\/?/, '')
@@ -197,13 +199,13 @@ const doDeploy = async () => {
   <!-- ПАНЕЛЬ -->
   <div v-else class="min-h-[100dvh] lg:flex">
     <!-- Боковое меню (компьютер) -->
-    <nav :aria-label="t('nav.sections')" class="hidden lg:flex w-60 shrink-0 bg-side border-r border-line flex-col gap-1 px-3.5 py-5 sticky top-0 h-[100dvh]">
+    <nav :aria-label="t('nav.sections')" class="hidden lg:flex w-60 shrink-0 bg-side border-r border-line flex-col gap-1 px-3.5 py-5 overflow-y-auto sticky top-0 h-[100dvh]">
       <div class="flex items-center gap-2.5 px-2.5 pb-5">
         <div class="w-[30px] h-[30px] rounded-lg bg-acc text-[#0B1220] flex items-center justify-center font-bold">K</div>
         <div class="flex flex-col min-w-0"><span class="font-bold text-[15px]">KVN</span><span class="text-xs text-dim font-mono truncate">{{ host }}</span></div>
       </div>
       <a v-for="(v, key) in views" :key="key" :href="'#/' + key" @click.prevent="go(key)" :aria-current="view === key ? 'page' : undefined"
-        :class="['flex items-center gap-3 h-10 px-3 rounded-lg text-sm transition-colors', view === key ? 'bg-surf2 text-fg font-semibold' : 'text-mute hover:text-fg hover:bg-surf2/50']">
+        :class="['flex items-center gap-3 h-11 px-3 rounded-lg text-sm transition-colors', view === key ? 'bg-acc-bg text-acc font-semibold' : 'text-mute hover:text-fg hover:bg-surf2/50']">
         <Icon :name="v.icon" :class="view === key ? 'text-acc' : 'text-dim'" />
         <span class="flex-1">{{ t('nav.' + key) }}</span>
         <span v-if="badges[key]" class="min-w-5 h-5 px-1.5 rounded-full bg-warn-bg text-warn text-xs font-semibold flex items-center justify-center">{{ badges[key] }}</span>
@@ -223,7 +225,7 @@ const doDeploy = async () => {
         <button v-if="primary" type="button" class="w-11 h-11 rounded-xl bg-acc text-[#0B1220] flex items-center justify-center" :aria-label="primary.label" @click="primary.run()"><Icon name="plus" :size="20" /></button>
       </header>
 
-      <main class="flex-1 px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 lg:pt-8 pb-[calc(88px+env(safe-area-inset-bottom))] lg:pb-10 flex flex-col gap-4 sm:gap-6 w-full max-w-[1400px]">
+      <main class="min-w-0 mx-auto flex-1 px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 lg:pt-8 pb-[calc(88px+env(safe-area-inset-bottom))] lg:pb-10 flex flex-col gap-4 sm:gap-6 w-full max-w-[1400px]">
         <!-- Заголовок раздела (компьютер) -->
         <header class="hidden lg:flex items-end justify-between gap-6">
           <div class="flex flex-col gap-1.5">

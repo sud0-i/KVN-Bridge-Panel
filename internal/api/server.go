@@ -144,6 +144,7 @@ func (s *Server) Register(e *echo.Echo) {
 	api.GET("/terminal", s.terminalWS) // авторизация — одноразовым пропуском
 	api.GET("/terminal/log", s.terminalLog, admin)
 	api.GET("/metrics", s.getMetrics, admin)
+	api.GET("/statistics", s.getStatistics, admin)
 	api.POST("/nodes/:ip/action", s.nodeAction, admin)
 	api.PUT("/nodes/:ip/xray-target", s.setNodeXrayTarget, admin, middleware.BodyLimit("1K"))
 	api.PUT("/panel-channel", s.savePanelChannel, admin)
