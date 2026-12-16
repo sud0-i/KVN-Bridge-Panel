@@ -38,9 +38,15 @@ func InitDB(dbPath string) {
 	}
 
 	// Магия GORM: он сам проверит структуры и создаст/обновит таблицы
-	err = DB.AutoMigrate(&models.User{}, &models.Node{}, &models.Setting{}, &models.NotifyMessage{}, &models.LinkSample{}, &models.NodeMetric{}, &models.TerminalSession{}, &models.AWGDevice{})
+	err = DB.AutoMigrate(&models.User{}, &models.Node{}, &models.Setting{}, &models.NotifyMessage{}, &models.LinkSample{}, &models.NodeMetric{}, &models.TerminalSession{}, &models.AWGDevice{}, &models.TrafficBucket{})
 	if err != nil {
 		log.Fatalf("❌ Ошибка миграции БД: %v", err)
+	}
+
+	if err := DB.Transaction(func(tx *gorm.DB) error {
+		return models.StartTrafficHistory(tx, time.Now())
+	}); err != nil {
+		log.Fatalf("Ошибка инициализации истории трафика: %v", err)
 	}
 
 	// Старые названия ролей → нейтральные

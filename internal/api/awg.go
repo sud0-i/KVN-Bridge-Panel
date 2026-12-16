@@ -67,7 +67,7 @@ func (s *Server) syncAWG(c echo.Context) error {
 			return err
 		}
 		for _, device := range devices {
-			if err := accountAWG(tx, device, report.Epoch, current[device.PublicKey]); err != nil {
+			if err := accountAWG(tx, now, device, report.Epoch, current[device.PublicKey]); err != nil {
 				return err
 			}
 		}
@@ -94,7 +94,7 @@ func (s *Server) syncAWG(c echo.Context) error {
 	return c.JSON(http.StatusOK, desired)
 }
 
-func accountAWG(tx *gorm.DB, d models.AWGDevice, epoch string, p protocol.AWGCounter) error {
+func accountAWG(tx *gorm.DB, now time.Time, d models.AWGDevice, epoch string, p protocol.AWGCounter) error {
 	rx, txBytes := p.Rx, p.Tx
 	if d.CounterEpoch == epoch {
 		if rx >= d.CounterRx {
@@ -117,9 +117,7 @@ func accountAWG(tx *gorm.DB, d models.AWGDevice, epoch string, p protocol.AWGCou
 	if rx != 0 || txBytes != 0 {
 		update["traffic_up"] = gorm.Expr("traffic_up + ?", rx)
 		update["traffic_down"] = gorm.Expr("traffic_down + ?", txBytes)
-		if err := tx.Model(&models.User{}).Where("id = ?", d.UserID).Updates(map[string]any{
-			"traffic_up": gorm.Expr("traffic_up + ?", rx), "traffic_down": gorm.Expr("traffic_down + ?", txBytes),
-		}).Error; err != nil {
+		if err := recordTraffic(tx, now, d.UserID, d.NodeIP, rx, txBytes); err != nil {
 			return err
 		}
 	}

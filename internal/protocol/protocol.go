@@ -11,6 +11,7 @@ const (
 
 	// NodeTokenHeader — заголовок, которым агент подтверждает, что он нода кластера
 	NodeTokenHeader = "X-Node-Token"
+	StatsIDHeader   = "X-Stats-ID"
 	// WarpHeader — агент сообщает, доступен ли на ноде локальный прокси WARP ("1"/"0")
 	WarpHeader = "X-Node-Warp"
 	// ConfigErrorHeader — последняя ошибка применения конфига на ноде (пусто — всё хорошо)

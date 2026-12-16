@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/protocol"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/xray"
@@ -38,6 +39,9 @@ type agent struct {
 	// Xray сбрасывает счётчики при чтении, поэтому без буфера трафик терялся бы.
 	mu      sync.Mutex
 	pending map[string]*protocol.UserTraffic
+	// При потере ответа повторяем тот же пакет с тем же ID.
+	inFlight []protocol.UserTraffic
+	reportID string
 
 	// sni — подбор SNI по команде из панели; nodeIP — внешний адрес ноды от мастера
 	sniScan sniScanner
@@ -436,19 +440,20 @@ func (a *agent) collectAndSendStats() {
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.pending) == 0 {
-		return // Если трафика не было, не дергаем Мастер
+	for len(a.inFlight) > 0 || len(a.pending) > 0 {
+		if len(a.inFlight) == 0 {
+			a.reportID = uuid.NewString()
+			for _, st := range a.pending {
+				a.inFlight = append(a.inFlight, *st)
+			}
+			clear(a.pending)
+		}
+		if err := a.sendStats(a.inFlight); err != nil {
+			log.Printf("❌ Статистика не отправлена, попробуем в следующий раз: %v", err)
+			return
+		}
+		a.inFlight = nil
 	}
-
-	report := make([]protocol.UserTraffic, 0, len(a.pending))
-	for _, st := range a.pending {
-		report = append(report, *st)
-	}
-	if err := a.sendStats(report); err != nil {
-		log.Printf("❌ Статистика не отправлена, попробуем в следующий раз: %v", err)
-		return
-	}
-	a.pending = map[string]*protocol.UserTraffic{}
 }
 
 func (a *agent) collectStats() error {
@@ -504,6 +509,7 @@ func (a *agent) sendStats(report []protocol.UserTraffic) error {
 		return err
 	}
 	req, _ := http.NewRequest(http.MethodPost, a.masterURL+"/api/stats", bytes.NewReader(body))
+	req.Header.Set(protocol.StatsIDHeader, a.reportID)
 	req.Header.Set(protocol.NodeTokenHeader, a.token)
 	req.Header.Set("Content-Type", "application/json")
 

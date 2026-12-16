@@ -201,7 +201,19 @@ func (s *Server) rotateUser(c echo.Context) error {
 	default:
 		return jsonError(c, http.StatusBadRequest, "what должен быть link или key")
 	}
-	if err := s.db.Model(&models.User{}).Where("id = ?", user.ID).Updates(update).Error; err != nil {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.User{}).Where("id = ?", user.ID).Updates(update).Error; err != nil {
+			return err
+		}
+		if id == user.ID {
+			return nil
+		}
+		if err := tx.Model(&models.AWGDevice{}).Where("user_id = ?", user.ID).Update("user_id", id).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.TrafficBucket{}).Where("user_id = ?", user.ID).Update("user_id", id).Error
+	})
+	if err != nil {
 		return jsonError(c, http.StatusInternalServerError, "Ошибка сохранения")
 	}
 	return s.respondUser(c, id)

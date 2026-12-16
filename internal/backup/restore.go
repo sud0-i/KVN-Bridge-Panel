@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/models"
 	"gorm.io/gorm"
@@ -30,6 +31,7 @@ var restoreTables = []restoreTable{
 	{"node_metrics", nil},
 	{"terminal_sessions", nil},
 	{"awg_devices", nil},
+	{"traffic_buckets", nil},
 }
 
 // Restore checks the incoming SQLite file, saves the current database, then
@@ -130,6 +132,11 @@ func applyRestore(conn *gorm.DB, columns map[string]string, normalize func(*gorm
 		}
 		if err := tx.Exec("DELETE FROM notify_messages WHERE sent_at IS NULL AND COALESCE(failed, 0) = 0").Error; err != nil {
 			return err
+		}
+		if columns["traffic_buckets"] == "" {
+			if err := models.StartTrafficHistory(tx, time.Now()); err != nil {
+				return err
+			}
 		}
 		return normalize(tx)
 	})

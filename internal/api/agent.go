@@ -217,17 +217,28 @@ func (s *Server) stats(c echo.Context) error {
 		return jsonError(c, http.StatusBadRequest, "bad format")
 	}
 
+	node := c.Get(ctxNode).(*models.Node)
+	now := s.now()
+	reportID := c.Request().Header.Get(protocol.StatsIDHeader)
+	if len(reportID) > 64 {
+		return jsonError(c, http.StatusBadRequest, "invalid report id")
+	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		// Агент отправляет следующий пакет только после подтверждения предыдущего.
+		// Старые агенты продолжают работать без заголовка.
+		if reportID != "" {
+			result := tx.Model(&models.Node{}).
+				Where("ip = ? AND (last_stats_id IS NULL OR last_stats_id <> ?)", node.IP, reportID).
+				UpdateColumn("last_stats_id", reportID)
+			if result.Error != nil || result.RowsAffected == 0 {
+				return result.Error
+			}
+		}
 		for _, st := range req {
 			if st.Up < 0 || st.Down < 0 || (st.Up == 0 && st.Down == 0) {
 				continue
 			}
-			// Атомарный инкремент: прибавляем новые байты к старым
-			err := tx.Model(&models.User{}).Where("id = ?", st.Email).Updates(map[string]any{
-				"traffic_up":   gorm.Expr("traffic_up + ?", st.Up),
-				"traffic_down": gorm.Expr("traffic_down + ?", st.Down),
-			}).Error
-			if err != nil {
+			if err := recordTraffic(tx, now, st.Email, node.IP, st.Up, st.Down); err != nil {
 				return err
 			}
 		}

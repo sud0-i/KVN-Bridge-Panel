@@ -93,6 +93,11 @@ func TestAWGProfileAndSharedQuota(t *testing.T) {
 	if err := ev.db.First(&user, "id = ?", user.ID).Error; err != nil || user.TrafficUp != 50 || user.TrafficDown != 50 {
 		t.Fatalf("shared traffic: %d/%d (%v)", user.TrafficUp, user.TrafficDown, err)
 	}
+	var history []models.TrafficBucket
+	if err := ev.db.Find(&history).Error; err != nil || len(history) != 1 ||
+		history[0].UserID != user.ID || history[0].NodeIP != nodeIP || history[0].Up != 30 || history[0].Down != 50 {
+		t.Fatalf("AWG traffic history: %+v (%v)", history, err)
+	}
 	var device models.AWGDevice
 	if err := ev.db.First(&device, "user_id = ?", user.ID).Error; err != nil ||
 		device.TrafficUp != 30 || device.TrafficDown != 50 || device.Handshake != 100 {

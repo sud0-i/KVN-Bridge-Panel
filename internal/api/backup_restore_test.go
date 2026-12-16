@@ -40,6 +40,10 @@ func TestRestoreBackupKeepsLocalBridgeAndLogin(t *testing.T) {
 	if err := old.db.Create(&models.User{ID: "restored-user", Name: "Restored", SubToken: "restored-sub"}).Error; err != nil {
 		t.Fatal(err)
 	}
+	history := models.TrafficBucket{Period: "hour", Start: old.now.Unix(), UserID: "restored-user", NodeIP: oldIP, Down: 123}
+	if err := old.db.Create(&history).Error; err != nil {
+		t.Fatal(err)
+	}
 	const exitIP = "203.0.113.42"
 	old.addNode(exitIP, "exit")
 	if err := old.db.Model(&models.Node{}).Where("ip = ?", exitIP).Update("pending_action", "reboot").Error; err != nil {
@@ -94,6 +98,10 @@ func TestRestoreBackupKeepsLocalBridgeAndLogin(t *testing.T) {
 	}
 	if len(nodes) != 2 || nodes[0].IP != currentIP || nodes[1].IP != exitIP || nodes[1].PendingAction != "" {
 		t.Fatalf("unexpected restored nodes: %+v", nodes)
+	}
+	var restored models.TrafficBucket
+	if err := live.db.First(&restored).Error; err != nil || restored != history {
+		t.Fatalf("restored traffic: %+v (%v)", restored, err)
 	}
 	var found models.User
 	if err := live.db.First(&found, "id = ?", "restored-user").Error; err != nil || found.SubToken != "restored-sub" {
