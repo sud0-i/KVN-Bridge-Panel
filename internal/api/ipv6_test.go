@@ -51,7 +51,7 @@ func TestSecondaryIPv6(t *testing.T) {
 		t.Fatal("unexpected cascade change")
 	}
 	patch("10.0.0.1", `{"publish_ipv6":true,"cascade_ipv6":true}`, 204)
-	if got := links(); !strings.Contains(got, original) || !strings.Contains(got, "@[2001:db8::1]:443") || strings.Contains(got, "2001:db8::2") {
+	if got := links(); !strings.HasPrefix(got, original+"\n") || strings.Count(got, "@[2001:db8::1]:443") != 2 || strings.Contains(got, "2001:db8::2") {
 		t.Fatal("incorrect IPv6 variants")
 	}
 	if got := ev.syncAs(bridge).Exits[0]; got.IPv6 != "2001:db8::2" || got.Address != "10.0.0.2" {

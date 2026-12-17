@@ -185,20 +185,12 @@ func (s *Server) subServers() ([]subServer, error) {
 	routing := s.loadRouting()
 	var out []subServer
 	taken := map[string]int{}
-	appendServer := func(v subServer) {
+	push := func(v subServer) {
 		// Одинаковые подписи у разных нод: клиентам (и тегам sing-box) нужны уникальные имена
 		if taken[v.Name]++; taken[v.Name] > 1 {
 			v.Name = fmt.Sprintf("%s %d", v.Name, taken[v.Name])
 		}
 		out = append(out, v)
-	}
-	push := func(v subServer) {
-		appendServer(v)
-		if !v.CDN && v.Node.PublishIPv6 && v.Node.IPv6 != "" {
-			v.IPv6 = true
-			v.Name += " IPv6"
-			appendServer(v)
-		}
 	}
 	// Через CDN — для любой ноды с CDN-доменом: IP ноды клиент не видит
 	addCDN := func(n models.Node) {
@@ -246,6 +238,14 @@ func (s *Server) subServers() ([]subServer, error) {
 				addMieru(e, " direct")
 			}
 			addCDN(e)
+		}
+	}
+	// Сохраняем позиции исходных профилей при включении IPv6.
+	for _, v := range out {
+		if !v.CDN && v.Node.PublishIPv6 && v.Node.IPv6 != "" {
+			v.IPv6 = true
+			v.Name += " IPv6"
+			push(v)
 		}
 	}
 	return out, nil
