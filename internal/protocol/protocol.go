@@ -25,6 +25,7 @@ const (
 	HysteriaCertHeader     = "X-Node-Hy2-Cert"
 	HysteriaTLSHeader      = "X-Node-Hy2-TLS"
 	HysteriaTLSErrorHeader = "X-Node-Hy2-TLS-Error"
+	DetectedIPv6Header = "X-Node-Detected-IPv6"
 	// AgentVersionHeader — SHA-256 бинарника агента (по нему видно, обновился ли он)
 	AgentVersionHeader = "X-Node-Agent-Version"
 	// XrayVersionHeader — установленная версия Xray, например "26.3.27"

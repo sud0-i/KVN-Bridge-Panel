@@ -3,13 +3,29 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strings"
 
 	"github.com/labstack/echo/v4"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/models"
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/protocol"
 	"gorm.io/gorm"
 )
+
+func detectedIPv6(raw string) string {
+	var result []string
+	for _, v := range strings.SplitN(raw, ",", 9) {
+		ip, err := netip.ParseAddr(v)
+		if err == nil && ip.Is6() && ip.Zone() == "" && ip.As16()[0]>>5 == 1 {
+			result = append(result, ip.String())
+			if len(result) == 8 {
+				break
+			}
+		}
+	}
+	return strings.Join(result, ",")
+}
 
 // sync — агент запрашивает всё, что нужно для конфига его ноды
 func (s *Server) sync(c echo.Context) error {
@@ -25,12 +41,13 @@ func (s *Server) sync(c echo.Context) error {
 		return v
 	}
 	updates := map[string]any{
-		"is_online":    true,
-		"last_seen":    now,
-		"warp_ok":      c.Request().Header.Get(protocol.WarpHeader) == "1",
-		"config_error": header(protocol.ConfigErrorHeader),
-		"sni_error":    header(protocol.SNIErrorHeader),
-		"warp_error":   header(protocol.WarpErrorHeader),
+		"is_online":     true,
+		"detected_ipv6": detectedIPv6(c.Request().Header.Get(protocol.DetectedIPv6Header)),
+		"last_seen":     now,
+		"warp_ok":       c.Request().Header.Get(protocol.WarpHeader) == "1",
+		"config_error":  header(protocol.ConfigErrorHeader),
+		"sni_error":     header(protocol.SNIErrorHeader),
+		"warp_error":    header(protocol.WarpErrorHeader),
 	}
 	// Версии и обновления: агенты без самообновления этих заголовков не шлют — не затираем
 	for col, h := range map[string]string{

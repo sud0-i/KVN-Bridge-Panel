@@ -67,6 +67,7 @@ type Node struct {
 	LastStatsID  string `json:"-"`
 	IP           string `gorm:"primaryKey"`
 	IPv6         string `gorm:"column:ipv6;uniqueIndex:idx_secondary_ipv6,where:ipv6 <> ''"`
+	DetectedIPv6 string `gorm:"column:detected_ipv6"`
 	PublishIPv6  bool   `gorm:"column:publish_ipv6"`
 	CascadeIPv6  bool   `gorm:"column:cascade_ipv6"`
 	DirectFamily string

@@ -156,6 +156,7 @@ func (a *agent) sync() {
 	req.Header.Set(protocol.ConfigErrorHeader, url.QueryEscape(a.lastErr))
 	req.Header.Set(protocol.SNIErrorHeader, url.QueryEscape(a.sniErr))
 	req.Header.Set(protocol.WarpErrorHeader, url.QueryEscape(a.warpErr))
+	req.Header.Set(protocol.DetectedIPv6Header, detectIPv6())
 	req.Header.Set(protocol.AgentVersionHeader, a.maint.selfSHA)
 	if v := installedXray(a.xrayBin); v != "" {
 		req.Header.Set(protocol.XrayVersionHeader, v)

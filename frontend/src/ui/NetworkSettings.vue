@@ -9,6 +9,7 @@ const { node } = defineProps({ node: { type: Object, required: true } })
 const emit = defineEmits(['close'])
 const secondary = !node.IP.includes(':')
 const address = ref(node.IPv6 || '')
+const candidates = (node.DetectedIPv6 || '').split(',').filter(Boolean)
 const publish = ref(Boolean(node.PublishIPv6))
 const cascade = ref(Boolean(node.CascadeIPv6))
 const family = ref(node.DirectFamily || '')
@@ -49,7 +50,13 @@ async function save() {
           <label for="secondary-ipv6" class="label">{{ t('network.address') }}</label>
           <input id="secondary-ipv6" v-model.trim="address" class="input font-mono text-sm" placeholder="2001:db8::1"
             spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="45" />
+          <div v-for="ip in candidates" :key="ip" class="mt-2 flex items-center justify-between gap-2 text-sm">
+            <span class="break-all">{{ t('network.detected') }} <code>{{ ip }}</code></span>
+            <button v-if="address !== ip" class="btn shrink-0" type="button" :disabled="busy"
+              @click="address = ip; publish = false">{{ t('network.use') }}</button>
+          </div>
           <p class="hint mt-2">{{ t('network.hint') }}</p>
+          <p v-if="node.SelfStealDomain" class="hint mt-2">{{ node.SelfStealDomain }} · {{ t('network.aaaa') }}</p>
         </div>
         <div v-if="address">
           <div class="flex items-center justify-between gap-3 text-sm">

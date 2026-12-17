@@ -163,7 +163,7 @@ const pendingAgents = () => nodes.value.filter(agentPending).length
             <span class="break-all font-mono text-[13px] text-mute">{{ n.IP }}</span>
             <button type="button" class="inline-flex items-center gap-1 text-[13px] text-acc text-left hover:underline" @click="networkNode = n">
               <Icon name="globe" :size="14" class="shrink-0" />
-              <span class="break-all">{{ n.IPv6 || t('network.title') }}</span>
+              <span class="break-all">{{ n.IPv6 || (!n.IP.includes(':') && n.DetectedIPv6 ? t('network.found') : t('network.title')) }}</span>
             </button>
           </div>
           <div class="flex flex-wrap gap-1.5 justify-end">

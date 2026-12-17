@@ -108,6 +108,8 @@ export const messages = {
       quota: '{name}: {pct}% лимита', quotaText: '{used} из {total} ГБ.'
     },
     network: {
+      found: 'Найден IPv6', detected: 'Агент обнаружил', use: 'Использовать',
+      aaaa: 'Для подключения по IP запись AAAA не нужна. Добавляйте её только после проверки доступности сайта по IPv6.',
       title: 'IPv6 и маршруты', address: 'Дополнительный IPv6', hint: 'Укажите адрес, уже назначенный серверу. Проверьте доступность порта 443 по IPv6 в диагностике.',
       publish: 'Добавлять отдельные IPv6-профили в подписку', publishHint: 'Для выходной ноды нужны включённые прямые профили. Адрес будет виден пользователям.',
       cascade: 'Подключаться к выходам по IPv6', cascadeHint: 'Для TCP и XHTTP. Если у выхода нет IPv6, используется основной IP. При обрыве IPv6 автоматического перехода на IPv4 этой ноды нет.',
@@ -528,6 +530,8 @@ export const messages = {
       quota: '{name}: {pct}% of limit', quotaText: '{used} of {total} GB.'
     },
     network: {
+      found: 'IPv6 detected', detected: 'Agent detected', use: 'Use address',
+      aaaa: 'Direct IP connections do not require AAAA. Add it only after checking that the site works over IPv6.',
       title: 'IPv6 and routes', address: 'Secondary IPv6', hint: 'Enter an address already assigned to the server. Check IPv6 port 443 in diagnostics.',
       publish: 'Add separate IPv6 profiles to subscriptions', publishHint: 'Exit nodes require direct profiles to be enabled. Users will see this address.',
       cascade: 'Connect to exits over IPv6', cascadeHint: 'For TCP and XHTTP. Exits without IPv6 use their primary IP. If IPv6 fails, this exit does not automatically switch to IPv4.',

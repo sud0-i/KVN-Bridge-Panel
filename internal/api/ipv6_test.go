@@ -11,6 +11,12 @@ import (
 	"github.com/sud0-i/KVN-Bridge-Panel/internal/protocol"
 )
 
+func TestDetectedIPv6(t *testing.T) {
+	if got := detectedIPv6("::1,fd00::1,192.0.2.1,2001:db8::1%eth0,bad,2001:0db8::2"); got != "2001:db8::2" {
+		t.Fatal(got)
+	}
+}
+
 func TestSecondaryIPv6(t *testing.T) {
 	ev := newEnv(t)
 	bridge := ev.addNode("10.0.0.1", protocol.RoleBridge)
