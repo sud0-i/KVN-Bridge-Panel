@@ -1,5 +1,6 @@
 <script setup>
 import Icon from '../ui/Icon.vue'
+import NetworkSettings from '../ui/NetworkSettings.vue'
 import Seg from '../ui/Seg.vue'
 import LinkChart from '../ui/LinkChart.vue'
 import MetricChart from '../ui/MetricChart.vue'
@@ -14,6 +15,7 @@ import { nodes, loadingNodes, routing, agentSHA, agentPending, xrayPending, node
   metrics, metricsOf, fetchMetrics, nodeAction, hasPanelKey, terminalFor, setKeysOnly, sniScanOf, startSNIScan, applySNI, fetchNodes, isLocalBridge, enableSelfSteal, setWarpTransit, installBridgeWARP, setHy2PublicTLS, installNodeAWG } from '../store'
 
 const emit = defineEmits(['go'])
+const networkNode = ref(null)
 
 const errors = (n) => [
   n.ConfigError && { title: t('configError'), text: n.ConfigError },
@@ -158,7 +160,11 @@ const pendingAgents = () => nodes.value.filter(agentPending).length
               <span class="text-lg font-semibold truncate">{{ nodeName(n) }}</span>
               <span :class="['pill', n.Type === 'bridge' ? 'bg-acc-bg text-acc' : 'bg-surf2 text-mute']">{{ n.Type === 'bridge' ? t('nd.roleBridge') : t('nd.roleExit') }}</span>
             </div>
-            <span class="font-mono text-[13px] text-mute">{{ n.IP }}</span>
+            <span class="break-all font-mono text-[13px] text-mute">{{ n.IP }}</span>
+            <button type="button" class="inline-flex items-center gap-1 text-[13px] text-acc text-left hover:underline" @click="networkNode = n">
+              <Icon name="globe" :size="14" class="shrink-0" />
+              <span class="break-all">{{ n.IPv6 || t('network.title') }}</span>
+            </button>
           </div>
           <div class="flex flex-wrap gap-1.5 justify-end">
             <span v-if="n.IsOnline" class="pill bg-ok-bg text-ok"><span class="w-2 h-2 rounded-full bg-ok"></span>{{ t('online') }}</span>
@@ -396,6 +402,7 @@ const pendingAgents = () => nodes.value.filter(agentPending).length
       <button type="button" class="btn btn-primary" :disabled="sniScanning(sniNode) || !sniNode.IsOnline" @click="runSNIScan">{{ sniScanOf(sniNode) ? t('sn.rescan') : t('sn.scan') }}</button>
     </template>
   </Sheet>
+  <NetworkSettings v-if="networkNode" :node="networkNode" @close="networkNode = null" />
   <Sheet v-if="actionsFor" :title="t('act.title') + ': ' + nodeName(actionsFor)" @close="actionsFor = null">
     <p class="text-[13px] text-mute leading-relaxed">{{ t('act.hint') }}</p>
     <div class="flex flex-col -mx-2">

@@ -187,8 +187,16 @@ func Build(s protocol.SyncResponse, privateKey string) ([]byte, error) {
 		{"type": "field", "inboundTag": []string{"api"}, "outboundTag": "api"},
 		{"type": "field", "ip": []string{"geoip:private"}, "outboundTag": "block"},
 	}
+	direct := obj{"tag": "direct", "protocol": "freedom"}
+	if s.DirectFamily == "ipv4" || s.DirectFamily == "ipv6" {
+		strategy := "UseIPv4v6"
+		if s.DirectFamily == "ipv6" {
+			strategy = "UseIPv6v4"
+		}
+		direct["streamSettings"] = obj{"sockopt": obj{"domainStrategy": strategy}}
+	}
 	outbounds := []obj{
-		{"tag": "direct", "protocol": "freedom"},
+		direct,
 		{"tag": "block", "protocol": "blackhole"},
 	}
 	var balancers []obj
@@ -221,7 +229,11 @@ func Build(s protocol.SyncResponse, privateKey string) ([]byte, error) {
 				rules = append([]obj{{"type": "field", "inboundTag": []string{fallback}, "balancerTag": "warp-exits"}}, rules...)
 			}
 			for i, e := range s.Exits {
-				outbounds = append(outbounds, exitOutbound(fmt.Sprintf("exit-%d", i), e, s.Fingerprint))
+				primary := e
+				if e.IPv6 != "" {
+					primary.Address = e.IPv6
+				}
+				outbounds = append(outbounds, exitOutbound(fmt.Sprintf("exit-%d", i), primary, s.Fingerprint))
 				if s.WarpTransit {
 					e.CDN, e.XHTTPPath = "", ""
 					viaWarp := exitOutbound(fmt.Sprintf("warp-exit-%d", i), e, s.Fingerprint)

@@ -113,6 +113,7 @@ func (s *Server) sync(c echo.Context) error {
 	}
 	resp.Maintenance = s.maintenance(routing, *node)
 	resp.NodeIP = node.IP
+	resp.DirectFamily = node.DirectFamily
 	if node.IsLocalBridge() {
 		resp.PanelChannel = s.panelChannel()
 	}
@@ -154,6 +155,9 @@ func (s *Server) sync(c echo.Context) error {
 			// XHTTP-вход на экзите есть, только если XHTTP включён
 			case (routing.ExitLink == ExitLinkXHTTP || routing.ExitLink == ExitLinkCDN) && routing.XHTTP:
 				exit.XHTTPPath = e.XHTTPPath
+			}
+			if node.CascadeIPv6 && exit.CDN == "" {
+				exit.IPv6 = e.IPv6
 			}
 			resp.Exits = append(resp.Exits, exit)
 		}

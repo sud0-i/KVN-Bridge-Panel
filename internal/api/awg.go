@@ -227,12 +227,27 @@ func (s *Server) downloadAWG(c echo.Context) error {
 	h := c.Response().Header()
 	h.Set(echo.HeaderCacheControl, "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
-	if c.Request().Method == http.MethodGet {
-		return c.HTML(http.StatusOK, `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AmneziaWG 3.1</title><main><h1>AmneziaWG 3.1</h1><form method="post"><button>Скачать .conf / Download .conf</button></form></main></html>`)
-	}
 	var n models.Node
+	if err := s.db.First(&n, "ip = ?", d.NodeIP).Error; err != nil {
+		return jsonError(c, http.StatusServiceUnavailable, "Нода AWG сейчас недоступна")
+	}
+	hasIPv6 := n.PublishIPv6 && n.IPv6 != ""
+	if c.Request().Method == http.MethodGet {
+		choice := ""
+		if hasIPv6 {
+			choice = `<p><label><input type="checkbox" name="ipv6" value="1"> IPv6 Endpoint · IPv4 tunnel</label></p>`
+		}
+		return c.HTML(http.StatusOK, `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>AmneziaWG 3.1</title><main><h1>AmneziaWG 3.1</h1><form method="post">`+choice+`<button>Скачать .conf / Download .conf</button></form></main></html>`)
+	}
+	endpoint := nodeAddress(n)
+	if c.Request().PostFormValue("ipv6") == "1" {
+		if !hasIPv6 {
+			return jsonError(c, http.StatusConflict, "IPv6 недоступен. Обновите страницу")
+		}
+		endpoint = n.IPv6
+	}
 	var profile protocol.AWGStatus
-	if s.db.First(&n, "ip = ?", d.NodeIP).Error != nil || s.now().Sub(n.AWGSeen) >= awgAvailability ||
+	if s.now().Sub(n.AWGSeen) >= awgAvailability ||
 		json.Unmarshal([]byte(n.AWGProfile), &profile) != nil {
 		return jsonError(c, http.StatusServiceUnavailable, "Нода AWG сейчас недоступна")
 	}
@@ -266,7 +281,7 @@ func (s *Server) downloadAWG(c echo.Context) error {
 		fmt.Fprintf(&body, "%s = %s\n", k, options[k])
 	}
 	fmt.Fprintf(&body, "\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n",
-		profile.PublicKey, net.JoinHostPort(nodeAddress(n), strconv.Itoa(int(profile.Port))))
+		profile.PublicKey, net.JoinHostPort(endpoint, strconv.Itoa(int(profile.Port))))
 	h.Set(echo.HeaderContentDisposition, `attachment; filename="kvn-amneziawg.conf"`)
 	return c.String(http.StatusOK, body.String())
 }

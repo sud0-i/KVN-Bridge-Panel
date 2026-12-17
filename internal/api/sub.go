@@ -24,6 +24,7 @@ const SubUpdateHours = 12
 
 // subServer — один сервер в подписке: нода, отображаемое имя и транспорт
 type subServer struct {
+	IPv6      bool
 	External  *url.URL
 	Node      models.Node
 	Name      string
@@ -49,6 +50,21 @@ func nodeAddress(n models.Node) string {
 	return n.IP
 }
 
+func (srv subServer) address() string {
+	if srv.IPv6 {
+		return srv.Node.IPv6
+	}
+	return nodeAddress(srv.Node)
+}
+
+func (srv subServer) uriHost() string {
+	host := srv.address()
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
+}
+
 // serverName — подпись ноды, если задана («🇳🇱 Амстердам»), иначе «KVN <адрес>»
 func serverName(n models.Node, suffix string) string {
 	if n.Label != "" {
@@ -71,10 +87,7 @@ func vlessLink(userID string, srv subServer) string {
 	if srv.CDN {
 		return cdnLink(userID, srv)
 	}
-	host := nodeAddress(n)
-	if strings.Contains(host, ":") { // IPv6
-		host = "[" + host + "]"
-	}
+	host := srv.uriHost()
 
 	q := url.Values{}
 	q.Set("encryption", "none")
@@ -124,7 +137,7 @@ func mieruLink(userID string, srv subServer) string {
 	q.Set("port", srv.MieruPorts)
 	q.Set("protocol", "TCP")
 	q.Set("multiplexing", "MULTIPLEXING_LOW")
-	u := url.URL{Scheme: "mierus", User: url.UserPassword(userID, userID), Host: nodeAddress(srv.Node), RawQuery: q.Encode(), Fragment: srv.Name}
+	u := url.URL{Scheme: "mierus", User: url.UserPassword(userID, userID), Host: srv.uriHost(), RawQuery: q.Encode(), Fragment: srv.Name}
 	return u.String()
 }
 
@@ -132,10 +145,7 @@ func mieruLink(userID string, srv subServer) string {
 // Сертификат самоподписанный: insecure=1 отключает проверку по CA, а pinSHA256 — проверяет
 // именно наш сертификат, так что подменить сервер нельзя.
 func hy2Link(userID string, srv subServer) string {
-	host := nodeAddress(srv.Node)
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
+	host := srv.uriHost()
 	q := url.Values{}
 	if n := srv.Node; n.Hy2TrustedName != "" {
 		q.Set("sni", n.Hy2TrustedName)
@@ -175,12 +185,20 @@ func (s *Server) subServers() ([]subServer, error) {
 	routing := s.loadRouting()
 	var out []subServer
 	taken := map[string]int{}
-	push := func(v subServer) {
+	appendServer := func(v subServer) {
 		// Одинаковые подписи у разных нод: клиентам (и тегам sing-box) нужны уникальные имена
 		if taken[v.Name]++; taken[v.Name] > 1 {
 			v.Name = fmt.Sprintf("%s %d", v.Name, taken[v.Name])
 		}
 		out = append(out, v)
+	}
+	push := func(v subServer) {
+		appendServer(v)
+		if !v.CDN && v.Node.PublishIPv6 && v.Node.IPv6 != "" {
+			v.IPv6 = true
+			v.Name += " IPv6"
+			appendServer(v)
+		}
 	}
 	// Через CDN — для любой ноды с CDN-доменом: IP ноды клиент не видит
 	addCDN := func(n models.Node) {

@@ -49,7 +49,10 @@ func TestLinkHeader(t *testing.T) {
 		t.Fatal("без замеров — без заголовка")
 	}
 	l.dial = func(string, time.Duration) (time.Duration, error) { return time.Millisecond, nil }
-	l.setExits([]protocol.Exit{{Address: "203.0.113.9"}, {Address: "2001:db8::1", Port: 8443}})
+	l.setExits([]protocol.Exit{{Address: "203.0.113.9", IPv6: "2001:db8::9"}, {Address: "2001:db8::1", Port: 8443}})
+	if l.targets[0] != "[2001:db8::9]:443" {
+		t.Fatalf("unexpected IPv6 probe: %v", l.targets)
+	}
 	if l.targets[1] != net.JoinHostPort("2001:db8::1", "8443") {
 		t.Fatalf("адреса: %v", l.targets)
 	}

@@ -86,7 +86,7 @@ func singboxConfig(userID, title string, servers []subServer, withXHTTP bool) ([
 			hy := obj{
 				"type":        "hysteria2",
 				"tag":         srv.Name,
-				"server":      nodeAddress(n),
+				"server":      srv.address(),
 				"server_port": protocol.HysteriaPort,
 				"password":    userID,
 				"tls":         tls,
@@ -103,7 +103,7 @@ func singboxConfig(userID, title string, servers []subServer, withXHTTP bool) ([
 			mieru := obj{
 				"type":         "mieru",
 				"tag":          srv.Name,
-				"server":       nodeAddress(n),
+				"server":       srv.address(),
 				"transport":    "TCP",
 				"username":     userID,
 				"password":     userID,
@@ -141,7 +141,7 @@ func singboxConfig(userID, title string, servers []subServer, withXHTTP bool) ([
 		out := obj{
 			"type":        "vless",
 			"tag":         srv.Name,
-			"server":      nodeAddress(n),
+			"server":      srv.address(),
 			"server_port": 443,
 			"uuid":        userID,
 			"tls": obj{

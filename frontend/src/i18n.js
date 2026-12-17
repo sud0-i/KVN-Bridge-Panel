@@ -38,6 +38,7 @@ export const messages = {
     diag: {
       title: 'Диагностика', hint: 'Замер с сервера панели. TCP показывает доступность порта',
       tcp: 'TCP 443', direct: 'HTTPS напрямую', cdn: 'HTTPS через CDN', cdn_tcp: 'TCP 8443 через CDN',
+      tcp_ipv6: 'IPv6 · TCP 443', profile_vision6: 'VLESS · Vision · IPv6', profile_xhttp6: 'VLESS · XHTTP · IPv6',
       site_ipv4: 'HTTPS домена по IPv4', site_ipv6: 'HTTPS домена по IPv6',
       cdn_ipv4: 'HTTPS через CDN по IPv4', cdn_ipv6: 'HTTPS через CDN по IPv6',
       egressTitle: 'Прямой выход узла', egressCheck: 'Проверить внешний IP',
@@ -105,6 +106,13 @@ export const messages = {
       agent: '{name}: ждёт новую версию агента', agentText: 'Обновится сам при следующей синхронизации — обычно в течение минуты.',
       expired: '{name}: срок истёк', expiredText: 'Подписка закончилась {date}.',
       quota: '{name}: {pct}% лимита', quotaText: '{used} из {total} ГБ.'
+    },
+    network: {
+      title: 'IPv6 и маршруты', address: 'Дополнительный IPv6', hint: 'Укажите адрес, уже назначенный серверу. Проверьте доступность порта 443 по IPv6 в диагностике.',
+      publish: 'Добавлять отдельные IPv6-профили в подписку', publishHint: 'Для выходной ноды нужны включённые прямые профили. Адрес будет виден пользователям.',
+      cascade: 'Подключаться к выходам по IPv6', cascadeHint: 'Для TCP и XHTTP. Если у выхода нет IPv6, используется основной IP. При обрыве IPv6 автоматического перехода на IPv4 этой ноды нет.',
+      direct: 'Приоритет адресов для прямого выхода', auto: 'Системный', prefer4: 'Сначала IPv4', prefer6: 'Сначала IPv6',
+      directHint: 'Для доменов, которые Xray разрешает на этой ноде. Маршруты через WARP и CDN задаются отдельно.',
     },
     nd: {
       warpInstall: 'Установить WARP', warpInstalling: 'Установка…',
@@ -450,6 +458,7 @@ export const messages = {
     diag: {
       title: 'Diagnostics', hint: 'Measured from the panel server. TCP checks port reachability',
       tcp: 'TCP 443', direct: 'Direct HTTPS', cdn: 'HTTPS through CDN', cdn_tcp: 'TCP 8443 through CDN',
+      tcp_ipv6: 'IPv6 · TCP 443', profile_vision6: 'VLESS · Vision · IPv6', profile_xhttp6: 'VLESS · XHTTP · IPv6',
       site_ipv4: 'Domain HTTPS over IPv4', site_ipv6: 'Domain HTTPS over IPv6',
       cdn_ipv4: 'CDN HTTPS over IPv4', cdn_ipv6: 'CDN HTTPS over IPv6',
       egressTitle: 'Direct node egress', egressCheck: 'Check public IP',
@@ -517,6 +526,13 @@ export const messages = {
       agent: '{name}: waiting for the new agent', agentText: 'It updates itself on the next sync, usually within a minute.',
       expired: '{name}: expired', expiredText: 'The subscription ended on {date}.',
       quota: '{name}: {pct}% of limit', quotaText: '{used} of {total} GB.'
+    },
+    network: {
+      title: 'IPv6 and routes', address: 'Secondary IPv6', hint: 'Enter an address already assigned to the server. Check IPv6 port 443 in diagnostics.',
+      publish: 'Add separate IPv6 profiles to subscriptions', publishHint: 'Exit nodes require direct profiles to be enabled. Users will see this address.',
+      cascade: 'Connect to exits over IPv6', cascadeHint: 'For TCP and XHTTP. Exits without IPv6 use their primary IP. If IPv6 fails, this exit does not automatically switch to IPv4.',
+      direct: 'Direct outbound address preference', auto: 'System', prefer4: 'Prefer IPv4', prefer6: 'Prefer IPv6',
+      directHint: 'For domains resolved by Xray on this node. WARP and CDN routes are configured separately.',
     },
     nd: {
       warpInstall: 'Install WARP', warpInstalling: 'Installing…',

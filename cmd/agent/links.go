@@ -26,9 +26,10 @@ const (
 var linkGap = 250 * time.Millisecond
 
 type linkMonitor struct {
-	mu      sync.Mutex
-	targets []string // host:port выходных нод
-	ready   []protocol.LinkSample
+	mu         sync.Mutex
+	targets    []string          // host:port выходных нод
+	identities map[string]string // адрес замера → основной IP ноды
+	ready      []protocol.LinkSample
 	// dial подменяется в тестах
 	dial func(addr string, timeout time.Duration) (time.Duration, error)
 }
@@ -49,15 +50,23 @@ func newLinkMonitor() *linkMonitor {
 // setExits — какие экзиты мерить (из синхронизации); у выходных нод список пуст
 func (l *linkMonitor) setExits(exits []protocol.Exit) {
 	var t []string
+	identities := make(map[string]string)
 	for _, e := range exits {
 		port := e.Port
 		if port == 0 {
 			port = 443
 		}
-		t = append(t, net.JoinHostPort(e.Address, strconv.Itoa(port)))
+		host := e.Address
+		if e.IPv6 != "" {
+			host = e.IPv6
+		}
+		target := net.JoinHostPort(host, strconv.Itoa(port))
+		identities[target] = e.Address
+		t = append(t, target)
 	}
 	l.mu.Lock()
 	l.targets = t
+	l.identities = identities
 	l.mu.Unlock()
 }
 
@@ -65,6 +74,7 @@ func (l *linkMonitor) setExits(exits []protocol.Exit) {
 func (l *linkMonitor) probeAll() {
 	l.mu.Lock()
 	targets := append([]string(nil), l.targets...)
+	identities := l.identities
 	l.mu.Unlock()
 	if len(targets) == 0 {
 		return
@@ -76,6 +86,7 @@ func (l *linkMonitor) probeAll() {
 		go func(i int, addr string) {
 			defer wg.Done()
 			results[i] = l.probe(addr)
+			results[i].To = identities[addr]
 		}(i, addr)
 	}
 	wg.Wait()

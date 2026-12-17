@@ -69,7 +69,17 @@ func TestAWGProfileAndSharedQuota(t *testing.T) {
 	if rec := ev.do("GET", invite.Path, "", nil); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "PrivateKey") {
 		t.Fatal("viewing the link should not issue a key")
 	}
-	rec = ev.do("POST", invite.Path, "", nil)
+	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	if rec := ev.do("POST", invite.Path, "ipv6=1", form); rec.Code != http.StatusConflict {
+		t.Fatal("unpublished IPv6 endpoint accepted")
+	}
+	if rec := ev.do("PATCH", "/api/nodes/"+nodeIP, `{"ipv6":"2001:db8::21","publish_ipv6":true}`, ev.adminToken()); rec.Code != http.StatusNoContent {
+		t.Fatal(rec.Body.String())
+	}
+	rec = ev.do("POST", invite.Path, "ipv6=1", form)
+	if !strings.Contains(rec.Body.String(), "Endpoint = [2001:db8::21]:51820") {
+		t.Fatal("missing IPv6 endpoint")
+	}
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "PrivateKey = ") ||
 		!strings.Contains(rec.Body.String(), "RandomTrailers = on") || strings.Contains(rec.Body.String(), "PostUp") {
 		t.Fatalf("download status = %d", rec.Code)

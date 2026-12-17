@@ -85,7 +85,8 @@ type SyncResponse struct {
 	// Action — что сделать с сервером: ActionRestartXray, ActionRestartMieru, ActionRestartAgent, ActionReboot
 	Action string `json:"action,omitempty"`
 	// NodeIP — внешний адрес ноды, как его знает мастер (для подбора SNI среди соседей)
-	NodeIP string `json:"node_ip,omitempty"`
+	NodeIP       string `json:"node_ip,omitempty"`
+	DirectFamily string `json:"direct_family,omitempty"`
 	// PanelChannel — канал обновлений панели: "stable" или "beta" (только мосту на сервере мастера)
 	PanelChannel string `json:"panel_channel,omitempty"`
 	// SSHKeys — ключи, которые агент держит в /root/.ssh/authorized_keys (ключ мастера и
@@ -140,6 +141,8 @@ type Client struct {
 
 // Exit — выходная нода, через которую мост выпускает трафик
 type Exit struct {
+	// IPv6 для прямого канала. Address остаётся ключом ноды и адресом резерва WARP.
+	IPv6      string `json:"ipv6,omitempty"`
 	Address   string `json:"address"`
 	Port      int    `json:"port"`
 	UUID      string `json:"uuid"` // UUID, под которым мост авторизуется на экзите

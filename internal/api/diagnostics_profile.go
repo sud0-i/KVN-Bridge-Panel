@@ -23,6 +23,12 @@ func probeProfiles(node models.Node, routing Routing) []string {
 		if routing.XHTTP && node.XHTTPPath != "" {
 			profiles = append(profiles, "xhttp")
 		}
+		if node.IPv6 != "" {
+			profiles = append(profiles, "vision6")
+			if routing.XHTTP && node.XHTTPPath != "" {
+				profiles = append(profiles, "xhttp6")
+			}
+		}
 	}
 	if routing.CDN && validSelfStealDomain(node.CDNDomain) && node.XHTTPPath != "" && cdnPortAvailable(node) {
 		profiles = append(profiles, "cdn")
@@ -34,11 +40,14 @@ func profileProbeOutbound(node models.Node, userID, profile, fingerprint string)
 	spec := protocol.Exit{
 		Address: nodeAddress(node), UUID: userID, PublicKey: node.PubKey, SNI: node.SNI, ShortID: node.SID,
 	}
+	if profile == "vision6" || profile == "xhttp6" {
+		spec.Address = node.IPv6
+	}
 	switch profile {
 	case "cdn":
 		spec.CDN = node.CDNDomain
 		spec.XHTTPPath = node.XHTTPPath
-	case "xhttp":
+	case "xhttp", "xhttp6":
 		spec.XHTTPPath = node.XHTTPPath
 	}
 	return xray.ClientOutbound(spec, fingerprint)

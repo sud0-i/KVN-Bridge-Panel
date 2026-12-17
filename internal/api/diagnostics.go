@@ -178,6 +178,10 @@ func (s *Server) nodeDiagnostics(c echo.Context) error {
 	checks := make(chan diagnosticCheck)
 	count := 1
 	go func() { checks <- checkNodePort(ctx, "tcp", net.JoinHostPort(node.IP, "443")) }()
+	if node.IPv6 != "" {
+		count++
+		go func() { checks <- checkNodePort(ctx, "tcp_ipv6", net.JoinHostPort(node.IPv6, "443")) }()
+	}
 	addDomainChecks := func(name, domain string) {
 		for _, family := range []string{"4", "6"} {
 			count++

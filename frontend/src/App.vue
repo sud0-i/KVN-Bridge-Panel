@@ -352,7 +352,7 @@ const doDeploy = async () => {
         <template v-else>
           <div>
             <label class="label" for="n-ip">{{ t('ip') }}</label>
-            <input id="n-ip" v-model.trim="nodeModal.ip" type="text" inputmode="decimal" class="input font-mono" autocomplete="off">
+            <input id="n-ip" v-model.trim="nodeModal.ip" type="text" inputmode="text" spellcheck="false" autocapitalize="off" class="input font-mono" autocomplete="off">
           </div>
           <div>
             <label class="label" for="n-role">{{ t('role') }}</label>

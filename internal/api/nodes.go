@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -195,7 +196,7 @@ var ErrNodeExists = errors.New("нода с таким IP уже есть")
 // Приватный ключ и токен в БД не попадают — их нужно сразу передать на ноду.
 func CreateNode(db *gorm.DB, spec NodeSpec) (models.Node, NodeSecrets, error) {
 	var exists int64
-	if err := db.Model(&models.Node{}).Where("ip = ?", spec.IP).Count(&exists).Error; err != nil {
+	if err := db.Model(&models.Node{}).Where("ip = ? OR ipv6 = ?", spec.IP, spec.IP).Count(&exists).Error; err != nil {
 		return models.Node{}, NodeSecrets{}, err
 	}
 	if exists > 0 {
@@ -243,6 +244,10 @@ func (s *Server) updateNode(c echo.Context) error {
 	var req struct {
 		SNI          *string `json:"sni"`
 		Label        *string `json:"label"`
+		IPv6         *string `json:"ipv6"`
+		PublishIPv6  *bool   `json:"publish_ipv6"`
+		CascadeIPv6  *bool   `json:"cascade_ipv6"`
+		DirectFamily *string `json:"direct_family"`
 		CDN          *string `json:"cdn"`
 		WarpTransit  *bool   `json:"warp_transit"`
 		Hy2PublicTLS *bool   `json:"hy2_public_tls"`
@@ -251,6 +256,48 @@ func (s *Server) updateNode(c echo.Context) error {
 		return jsonError(c, http.StatusBadRequest, "Неверный формат")
 	}
 	updates := map[string]any{}
+	if req.IPv6 != nil {
+		addr := strings.TrimSpace(*req.IPv6)
+		if addr != "" {
+			ip, err := netip.ParseAddr(addr)
+			if err != nil || !ip.Is6() || ip.Is4In6() || ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() || strings.Contains(node.IP, ":") {
+				return jsonError(c, http.StatusBadRequest, "Укажите публичный IPv6 без порта и префикса для IPv4-ноды")
+			}
+			addr = ip.String()
+			var count int64
+			if err := s.db.Model(&models.Node{}).Where("ip <> ? AND (ip = ? OR ipv6 = ?)", node.IP, addr, addr).Count(&count).Error; err != nil {
+				return jsonError(c, http.StatusInternalServerError, "DB error")
+			}
+			if count > 0 {
+				return jsonError(c, http.StatusConflict, "IPv6 уже используется другой нодой")
+			}
+		}
+		node.IPv6 = addr
+		updates["ipv6"] = addr
+		if addr == "" {
+			updates["publish_ipv6"] = false
+		}
+	}
+	if req.PublishIPv6 != nil {
+		if *req.PublishIPv6 && node.IPv6 == "" {
+			return jsonError(c, http.StatusBadRequest, "Для профилей нужен IPv6")
+		}
+		updates["publish_ipv6"] = *req.PublishIPv6
+	}
+	if req.CascadeIPv6 != nil {
+		if node.Type != protocol.RoleBridge {
+			return jsonError(c, http.StatusBadRequest, "Выбор адреса выхода доступен на мосту")
+		}
+		updates["cascade_ipv6"] = *req.CascadeIPv6
+	}
+	if req.DirectFamily != nil {
+		switch *req.DirectFamily {
+		case "", "ipv4", "ipv6":
+			updates["direct_family"] = *req.DirectFamily
+		default:
+			return jsonError(c, http.StatusBadRequest, "Неизвестный приоритет IP")
+		}
+	}
 	if req.SNI != nil {
 		sni := strings.TrimSpace(*req.SNI)
 		if !hostnameRe.MatchString(sni) {

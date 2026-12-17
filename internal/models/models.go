@@ -64,11 +64,15 @@ func (n Node) IsLocalBridge() bool {
 
 // Node — локальный мост или удалённый сервер.
 type Node struct {
-	LastStatsID string `json:"-"`
-	IP          string `gorm:"primaryKey"`
-	Type        string `gorm:"not null"` // "bridge" или "exit"
-	Domain      string
-	SNI         string
+	LastStatsID  string `json:"-"`
+	IP           string `gorm:"primaryKey"`
+	IPv6         string `gorm:"column:ipv6;uniqueIndex:idx_secondary_ipv6,where:ipv6 <> ''"`
+	PublishIPv6  bool   `gorm:"column:publish_ipv6"`
+	CascadeIPv6  bool   `gorm:"column:cascade_ipv6"`
+	DirectFamily string
+	Type         string `gorm:"not null"` // "bridge" или "exit"
+	Domain       string
+	SNI          string
 	// RealityDest — куда Reality отправляет посторонних (пусто = SNI:443).
 	RealityDest     string
 	RealityXver     int
